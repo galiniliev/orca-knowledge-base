@@ -217,7 +217,7 @@ try {
   const fileClient = await open(otherBotId, false, browseOnly.vaultId);
   const fileCall = (name, args = {}) => fileClient.callTool({ name, arguments: args });
   assert.deepEqual((await fileClient.listTools()).tools.map(({ name }) => name).sort(), [
-    "knowledge_find_files", "knowledge_read_file", "knowledge_status",
+    "knowledge_find_files", "knowledge_read_file", "knowledge_search", "knowledge_status",
   ]);
   assert.equal(result(await fileCall("knowledge_status")).writesEnabled, false);
   assert.deepEqual(result(await fileCall("knowledge_find_files", { query: "replay" })).entries, [
@@ -272,6 +272,9 @@ try {
       name: "knowledge_read_file", arguments: { path: "guides/replay.md" },
     });
     assert.equal(result(response).text, "Read the replay before removing the live check.");
+    const search = async (query) => result(await client.callTool({ name: "knowledge_search", arguments: { query } }));
+    assert.deepEqual((await search("removing check")).records.map(({ path }) => path), ["guides/replay.md"]);
+    assert.equal((await search("file grant")).total, 0);
   }
 
   const importedFolder = join(root, "imported-vault");

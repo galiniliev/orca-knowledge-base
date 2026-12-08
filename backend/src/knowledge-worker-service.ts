@@ -288,6 +288,7 @@ export {
   assertBrowseVault,
   listFolderDocuments,
   listFolderRecords,
+  searchFolderText,
   readFolderDocument,
   assertFolderDocument
 } from './knowledge-folder-browser'

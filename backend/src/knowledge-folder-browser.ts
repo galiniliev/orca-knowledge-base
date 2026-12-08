@@ -129,3 +129,51 @@ export async function readFolderDocument(root: string, path: unknown, browseOnly
 export async function assertFolderDocument(root: string, path: unknown, browseOnly = false) {
   await readFolderDocument(root, path, browseOnly);
 }
+
+export async function searchFolderText(root: string, query: string, signal: AbortSignal) {
+  const terms = [...new Set(query.toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? [])];
+  if (!terms.length || terms.length > 64) throw new Error("Search requires 1–64 keywords");
+  const hits: { path: string; snippet: string; score: number }[] = [];
+  let skipped = 0;
+  async function scan(directory: string) {
+    for (const entry of await listFolderDocuments(root, { directory }, signal, true)) {
+      if (entry.folder) {
+        await scan(entry.path);
+        continue;
+      }
+      let text: string;
+      try {
+        text = await readFolderDocument(root, entry.path, true);
+      } catch {
+        skipped++;
+        continue;
+      }
+      const pathWords = new Set(entry.path.toLowerCase().match(/[\p{L}\p{N}_]+/gu));
+      const matches = new Set<string>();
+      let snippet = "";
+      let best = 0;
+      for (const line of text.split("\n")) {
+        const words = new Set(line.toLowerCase().match(/[\p{L}\p{N}_]+/gu));
+        const matched = terms.filter((term) => words.has(term));
+        for (const term of matched) matches.add(term);
+        if (matched.length > best) {
+          best = matched.length;
+          const start = Math.max(0, line.toLowerCase().indexOf(matched[0]!) - 80);
+          snippet = line.slice(start, start + 320).trim();
+        }
+      }
+      const titleMatches = terms.filter((term) => pathWords.has(term));
+      const count = new Set([...matches, ...titleMatches]).size;
+      if (count === terms.length) {
+        hits.push({ path: entry.path, snippet, score: best + titleMatches.length * 2 });
+      }
+    }
+  }
+  await scan("");
+  return {
+    records: hits.sort((a, b) => b.score - a.score || a.path.localeCompare(b.path))
+      .slice(0, 10).map(({ path, snippet }) => ({ path, snippet })),
+    total: hits.length,
+    coverage: { complete: skipped === 0, skipped },
+  };
+}

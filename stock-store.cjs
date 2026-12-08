@@ -4,6 +4,7 @@ const {
   withFileTransactionLock,
   assertBrowseVault,
   listFolderRecords,
+  searchFolderText,
   readFolderDocument,
 } = require("./backend/dist/engine.cjs");
 
@@ -179,6 +180,8 @@ function createStockStore(profile, botId, { shared = false } = {}) {
             entries: entries.slice(input.offset, end),
             nextOffset: end < entries.length ? end : null,
           };
+        } else if (operation === "search") {
+          result = await searchFolderText(binding.folder, input.query, signal);
         } else if (operation === "read") {
           const text = await readFolderDocument(binding.folder, input.path, true);
           const end = input.offset + 3000;

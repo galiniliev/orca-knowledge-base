@@ -8950,6 +8950,7 @@ __export(knowledge_worker_service_exports, {
   listFolderRecords: () => listFolderRecords,
   readFolderDocument: () => readFolderDocument,
   readKnowledgeImport: () => readKnowledgeImport,
+  searchFolderText: () => searchFolderText,
   withFileTransactionLock: () => withFileTransactionLock
 });
 module.exports = __toCommonJS(knowledge_worker_service_exports);
@@ -35088,6 +35089,52 @@ async function readFolderDocument(root, path, browseOnly = false) {
 async function assertFolderDocument(root, path, browseOnly = false) {
   await readFolderDocument(root, path, browseOnly);
 }
+async function searchFolderText(root, query, signal) {
+  const terms = [...new Set(query.toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? [])];
+  if (!terms.length || terms.length > 64) throw new Error("Search requires 1\u201364 keywords");
+  const hits = [];
+  let skipped = 0;
+  async function scan(directory2) {
+    for (const entry of await listFolderDocuments(root, { directory: directory2 }, signal, true)) {
+      if (entry.folder) {
+        await scan(entry.path);
+        continue;
+      }
+      let text;
+      try {
+        text = await readFolderDocument(root, entry.path, true);
+      } catch {
+        skipped++;
+        continue;
+      }
+      const pathWords = new Set(entry.path.toLowerCase().match(/[\p{L}\p{N}_]+/gu));
+      const matches = /* @__PURE__ */ new Set();
+      let snippet = "";
+      let best = 0;
+      for (const line of text.split("\n")) {
+        const words = new Set(line.toLowerCase().match(/[\p{L}\p{N}_]+/gu));
+        const matched = terms.filter((term) => words.has(term));
+        for (const term of matched) matches.add(term);
+        if (matched.length > best) {
+          best = matched.length;
+          const start = Math.max(0, line.toLowerCase().indexOf(matched[0]) - 80);
+          snippet = line.slice(start, start + 320).trim();
+        }
+      }
+      const titleMatches = terms.filter((term) => pathWords.has(term));
+      const count2 = (/* @__PURE__ */ new Set([...matches, ...titleMatches])).size;
+      if (count2 === terms.length) {
+        hits.push({ path: entry.path, snippet, score: best + titleMatches.length * 2 });
+      }
+    }
+  }
+  await scan("");
+  return {
+    records: hits.sort((a, b2) => b2.score - a.score || a.path.localeCompare(b2.path)).slice(0, 10).map(({ path, snippet }) => ({ path, snippet })),
+    total: hits.length,
+    coverage: { complete: skipped === 0, skipped }
+  };
+}
 
 // orca/src/shared/knowledge/knowledge-relink.ts
 var knowledgeRelinkSchema = lazyZodSchema(
@@ -41788,5 +41835,6 @@ var KnowledgeWorkerService = class {
   listFolderRecords,
   readFolderDocument,
   readKnowledgeImport,
+  searchFolderText,
   withFileTransactionLock
 });
