@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -22,7 +22,7 @@ const botStore = createStockStore(root, botId);
 const otherBotStore = createStockStore(root, otherBotId);
 const folder = join(root, "vault");
 const clients = [];
-const open = async (botId, shared = false) => {
+const open = async (botId, shared = false, fileVault) => {
   const client = new Client({ name: "seeded-check", version: "1.0.0" });
   clients.push(client);
   await client.connect(
@@ -33,6 +33,7 @@ const open = async (botId, shared = false) => {
         root,
         ...(botId ? ["--bot", botId] : []),
         ...(shared ? ["--shared"] : []),
+        ...(fileVault ? ["--read-files", fileVault] : []),
       ],
     }),
   );
@@ -208,6 +209,25 @@ try {
   assert.equal(browseOnly.browseOnly, true);
   assert.equal(browseOnly.writesEnabled, false);
   await assert.rejects(otherBotStore.query({ operation: "records" }), /browsing only/);
+  await mkdir(join(botFolder, "guides"));
+  await mkdir(join(botFolder, "conversations", "hidden"), { recursive: true });
+  await writeFile(join(botFolder, "guides", "replay.md"), "Read the replay before removing the live check.");
+  await writeFile(join(botFolder, "conversations", "hidden", "note.md"), "Not in the file grant.");
+  await symlink(join(botFolder, "conversations", "hidden", "note.md"), join(botFolder, "linked.md"), "file");
+  const fileClient = await open(otherBotId, false, browseOnly.vaultId);
+  const fileCall = (name, args = {}) => fileClient.callTool({ name, arguments: args });
+  assert.deepEqual((await fileClient.listTools()).tools.map(({ name }) => name).sort(), [
+    "knowledge_find_files", "knowledge_read_file", "knowledge_status",
+  ]);
+  assert.equal(result(await fileCall("knowledge_status")).writesEnabled, false);
+  assert.deepEqual(result(await fileCall("knowledge_find_files", { query: "replay" })).entries, [
+    { path: "guides", folder: true },
+  ]);
+  assert.equal(result(await fileCall("knowledge_read_file", { path: "guides/replay.md" })).text,
+    "Read the replay before removing the live check.");
+  for (const path of ["conversations/hidden/note.md", "linked.md", "../outside.md"]) {
+    assert((await fileCall("knowledge_read_file", { path })).isError);
+  }
   await configureStore(
     otherBotStore,
     otherBotId,
@@ -215,6 +235,9 @@ try {
     browseOnly.revision,
     false,
   );
+  assert((await fileCall("knowledge_status")).isError);
+  const staleFileClient = await open(otherBotId, false, browseOnly.vaultId);
+  assert((await staleFileClient.callTool({ name: "knowledge_status", arguments: {} })).isError);
   const botClient = await open(botId);
   const otherBotClient = await open(otherBotId);
   const profileClient = await open();
@@ -240,7 +263,7 @@ try {
   assert.match(invalidOverride.content[0].text, /unrecognized key|invalid arguments/i);
 
   console.log(
-    "MCP: shared edits, scoped retrieval and verification, evidence-backed remember, opt-in writes, Git history, replay, revocation, and dedicated bot separation passed",
+    "MCP: shared edits, scoped retrieval and verification, evidence-backed remember, opt-in writes, Git history, replay, revocation, dedicated bot separation, and explicit read-only files passed",
   );
 } finally {
   await Promise.all(clients.map((client) => client.close()));

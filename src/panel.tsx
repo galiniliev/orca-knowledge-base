@@ -214,7 +214,7 @@ function Browse({ records = false }: { records?: boolean }) {
       ) : null}
       {selected.browseOnly ? (
         <Text muted size="xs">
-          Existing vault · agent tools off
+          Existing vault · read-only
         </Text>
       ) : null}
       {records ? (

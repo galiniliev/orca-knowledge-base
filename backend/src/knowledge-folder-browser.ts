@@ -114,7 +114,7 @@ export async function listFolderRecords(
   return { entries, complete: true };
 }
 
-export async function assertFolderDocument(root: string, path: unknown, browseOnly = false) {
+export async function readFolderDocument(root: string, path: unknown, browseOnly = false) {
   if (!isVisiblePath(path, browseOnly) || !textFile.test(path)) {
     throw new Error("Only visible Markdown and text files can be previewed");
   }
@@ -123,4 +123,9 @@ export async function assertFolderDocument(root: string, path: unknown, browseOn
   if (text.includes("\0")) {
     throw new Error("The file is not plain text");
   }
+  return text;
+}
+
+export async function assertFolderDocument(root: string, path: unknown, browseOnly = false) {
+  await readFolderDocument(root, path, browseOnly);
 }

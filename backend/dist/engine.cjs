@@ -8948,6 +8948,7 @@ __export(knowledge_worker_service_exports, {
   assertFolderDocument: () => assertFolderDocument,
   listFolderDocuments: () => listFolderDocuments,
   listFolderRecords: () => listFolderRecords,
+  readFolderDocument: () => readFolderDocument,
   withFileTransactionLock: () => withFileTransactionLock
 });
 module.exports = __toCommonJS(knowledge_worker_service_exports);
@@ -35068,7 +35069,7 @@ async function listFolderRecords(root, directory2, query, signal) {
   }
   return { entries: entries2, complete: true };
 }
-async function assertFolderDocument(root, path, browseOnly = false) {
+async function readFolderDocument(root, path, browseOnly = false) {
   if (!isVisiblePath(path, browseOnly) || !textFile.test(path)) {
     throw new Error("Only visible Markdown and text files can be previewed");
   }
@@ -35077,6 +35078,10 @@ async function assertFolderDocument(root, path, browseOnly = false) {
   if (text.includes("\0")) {
     throw new Error("The file is not plain text");
   }
+  return text;
+}
+async function assertFolderDocument(root, path, browseOnly = false) {
+  await readFolderDocument(root, path, browseOnly);
 }
 
 // orca/src/shared/knowledge/knowledge-relink.ts
@@ -41708,5 +41713,6 @@ var KnowledgeWorkerService = class {
   assertFolderDocument,
   listFolderDocuments,
   listFolderRecords,
+  readFolderDocument,
   withFileTransactionLock
 });

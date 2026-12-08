@@ -1,5 +1,11 @@
 const { join } = require("node:path");
-const { KnowledgeWorkerService, withFileTransactionLock } = require("./backend/dist/engine.cjs");
+const {
+  KnowledgeWorkerService,
+  withFileTransactionLock,
+  assertBrowseVault,
+  listFolderRecords,
+  readFolderDocument,
+} = require("./backend/dist/engine.cjs");
 
 const scope = "plugin-knowledge";
 
@@ -130,6 +136,42 @@ function createStockStore(profile, botId, { shared = false } = {}) {
         },
         { signal },
       );
+    },
+    browseFiles(vaultId, operation, input, signal) {
+      return forAgent(async (invoke, binding) => {
+        if (!binding.browseOnly || binding.vaultId !== vaultId) {
+          throw new Error("The authorized read-only vault is not connected to this bot");
+        }
+        await assertBrowseVault(binding.folder, vaultId);
+        let result;
+        if (operation === "status") {
+          result = { available: true, mode: "files", writesEnabled: false };
+        } else if (operation === "list") {
+          const { entries } = await listFolderRecords(binding.folder, input.directory, input.query, signal);
+          const end = input.offset + 20;
+          result = {
+            entries: entries.slice(input.offset, end),
+            nextOffset: end < entries.length ? end : null,
+          };
+        } else if (operation === "read") {
+          const text = await readFolderDocument(binding.folder, input.path, true);
+          const end = input.offset + 3000;
+          result = {
+            path: input.path,
+            text: text.slice(input.offset, end),
+            nextOffset: end < text.length ? end : null,
+          };
+        } else {
+          throw new Error("Unknown read-only file operation");
+        }
+        const current = await invoke({ operation: "binding" });
+        if (current?.vaultId !== vaultId || current.revision !== binding.revision) {
+          throw new Error("Knowledge folder changed during this operation");
+        }
+        await assertBrowseVault(binding.folder, vaultId);
+        signal.throwIfAborted();
+        return result;
+      }, { signal });
     },
     history(input, signal) {
       return forAgent(
