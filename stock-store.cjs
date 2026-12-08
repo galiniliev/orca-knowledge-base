@@ -77,6 +77,9 @@ function createStockStore(profile, botId, { shared = false } = {}) {
             "Knowledge writes are disabled. Enable agent saves in the Knowledge tab to write.",
           );
         }
+        if (operation === "remember") {
+          return invoke({ operation, input }, true);
+        }
         const { ontologyFingerprint } = await invoke({
           operation: "query",
           input: { operation: "status" },
@@ -118,6 +121,9 @@ function createStockStore(profile, botId, { shared = false } = {}) {
     },
     savePage(input, signal) {
       return publish("savePage", input, signal);
+    },
+    remember(input, signal) {
+      return publish("remember", input, signal);
     },
     editBody(input, signal) {
       return publish("mutate", { ...input, operation: "edit_body" }, signal);

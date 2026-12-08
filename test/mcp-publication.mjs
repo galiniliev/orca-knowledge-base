@@ -153,9 +153,32 @@ try {
     (await save(a, { ...note, requestId: randomUUID() })).content[0].text,
     /writes are disabled/,
   );
-  await configure(join(root, "other-vault"), disabled.revision, true);
+  const excerpt = "We decided to seed native flowers in the community garden.";
+  const claim = {
+    requestId: randomUUID(),
+    attribution: "Seeded user message",
+    excerpt,
+    items: [{ text: excerpt, kind: "decision", origin: "source", subject: note.title }],
+  };
+  const remember = (client) => client.callTool({ name: "knowledge_remember", arguments: claim });
+  assert.match((await remember(a)).content[0].text, /writes are disabled/);
+  const restored = await configure(folder, disabled.revision, true);
+  const remembered = result(await remember(a));
+  assert.equal(remembered.git.state, "committed");
+  assert.deepEqual(result(await remember(a)), remembered);
+  const claimId = remembered.items[0].id;
+  const observedClaim = result(await read(b, claimId)).record;
+  assert.equal(observedClaim.metadata.writtenByAgentId, botId);
+  assert.deepEqual(observedClaim.metadata.entities, [page.id]);
+  const evidence = await call("knowledge_evidence", {
+    id: claimId,
+    expectedHash: observedClaim.hash,
+    evidenceIndex: 0,
+  });
+  assert(JSON.stringify(evidence).includes(excerpt), JSON.stringify(evidence));
+  await configure(join(root, "other-vault"), restored.revision, true);
   assert.match((await read(a, page.id)).content[0].text, /folder changed/);
-  assert.equal(git("rev-list", "--count", "HEAD"), "2");
+  assert.equal(git("rev-list", "--count", "HEAD"), "3");
   const botFolder = join(root, "bot-vault");
   await configureStore(botStore, botId, botFolder, null, true);
   await assert.rejects(
@@ -181,7 +204,7 @@ try {
   assert.match(invalidOverride.content[0].text, /unrecognized key|invalid arguments/i);
 
   console.log(
-    "MCP save: opt-in, concurrent replay, Git history, edited revision, stale fence, revocation, binding switch, shared bot attribution, and dedicated bot separation all passed",
+    "MCP: shared edits, scoped retrieval, evidence-backed remember, opt-in writes, Git history, replay, revocation, and dedicated bot separation passed",
   );
 } finally {
   await Promise.all(clients.map((client) => client.close()));
