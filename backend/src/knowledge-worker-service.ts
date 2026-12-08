@@ -41,10 +41,14 @@ export class KnowledgeWorkerService {
   }
 
   async handle(
-    request: (KnowledgeWorkerRequest | (Pick<KnowledgeWorkerRequest, 'registryDirectory' | 'authority'> & {
-      operation: 'recordFolder'
-      input: { directory: string; query: string }
-    })) & { writerBotId?: string }
+    request: (
+      | KnowledgeWorkerRequest
+      | (Pick<KnowledgeWorkerRequest, 'registryDirectory' | 'authority'> & {
+          operation: 'recordFolder'
+          input: { directory: string; query: string }
+        })
+    ) & { writerBotId?: string },
+    localImport = false
   ): Promise<unknown> {
     const { authority } = request
     assertAuthority(authority)
@@ -160,18 +164,28 @@ export class KnowledgeWorkerService {
     ) {
       throw new Error('Knowledge file attachment access changed during the source read')
     }
+    const importing =
+      localImport &&
+      audience.kind === 'operator' &&
+      request.operation === 'mutate' &&
+      request.input.operation === 'publish_batch'
     const access: KnowledgeStoreAccess = {
-      agentId: audience.kind === 'owner-private' ? (request.writerBotId ?? botId) : botId,
+      agentId: importing
+        ? 'local-import'
+        : audience.kind === 'owner-private'
+          ? (request.writerBotId ?? botId)
+          : botId,
       ...(memoryFlush ? { memoryFlush } : {}),
       scope:
         audience.kind === 'conversation' && !grant
           ? { visibility: 'conversation', sessionId: audience.sessionId }
           : { visibility: 'private' },
       writesEnabled:
-        authority.writesEnabled &&
-        binding.writesEnabled &&
-        audience.kind !== 'operator' &&
-        grant !== 'read',
+        importing ||
+        (authority.writesEnabled &&
+          binding.writesEnabled &&
+          audience.kind !== 'operator' &&
+          grant !== 'read'),
       assertCurrent: () => {
         assertCurrent()
         if (
@@ -232,7 +246,7 @@ export class KnowledgeWorkerService {
             : request.operation === 'read'
               ? await store.read(access)
               : request.operation === 'mutate'
-                ? await store.mutate(request.input, access)
+                ? await store.mutate(request.input, access, importing)
                 : request.operation === 'recover'
                   ? await store.recover(request.input, access)
                   : request.operation === 'remember'
@@ -277,3 +291,5 @@ export {
   readFolderDocument,
   assertFolderDocument
 } from './knowledge-folder-browser'
+
+export { readKnowledgeImport } from './knowledge-import'

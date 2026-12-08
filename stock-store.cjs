@@ -31,21 +31,24 @@ function createStockStore(profile, botId, { shared = false } = {}) {
       const revocation = new SharedArrayBuffer(4);
       const revoke = () => Atomics.store(new Int32Array(revocation), 0, 1);
       signal?.addEventListener("abort", revoke, { once: true });
-      const invoke = (request, expectedBinding, write = false) =>
-        service.handle({
-          ...request,
-          id: nextId++,
-          registryDirectory,
-          ...(shared && write ? { writerBotId: botId } : {}),
-          authority: {
-            audience: write
-              ? { kind: "owner-private", botId: bindingId, sessionId: "local-mcp" }
-              : { kind: "operator", botId: bindingId },
-            writesEnabled: write,
-            expectedBinding,
-            revocation,
+      const invoke = (request, expectedBinding, write = false, localImport = false) =>
+        service.handle(
+          {
+            ...request,
+            id: nextId++,
+            registryDirectory,
+            ...(shared && write ? { writerBotId: botId } : {}),
+            authority: {
+              audience: write
+                ? { kind: "owner-private", botId: bindingId, sessionId: "local-mcp" }
+                : { kind: "operator", botId: bindingId },
+              writesEnabled: write,
+              expectedBinding,
+              revocation,
+            },
           },
-        });
+          localImport,
+        );
       try {
         return await (mutation
           ? withFileTransactionLock(join(pluginDirectory, "stock-operation"), () => apply(invoke))
@@ -115,6 +118,21 @@ function createStockStore(profile, botId, { shared = false } = {}) {
         signal,
         mutation: request.operation === "configure",
       });
+    },
+    importPages(binding, ontologyFingerprint, input, signal) {
+      const expectedBinding = { vaultId: binding.vaultId, revision: binding.revision };
+      return run(
+        (invoke) => invoke({
+          operation: "mutate",
+          input: {
+            ...input,
+            operation: "publish_batch",
+            expectedVaultId: binding.vaultId,
+            expectedOntologyFingerprint: ontologyFingerprint,
+          },
+        }, expectedBinding, false, true),
+        { signal, mutation: true },
+      );
     },
     query(input, signal) {
       return forAgent((invoke) => invoke({ operation: "query", input }), { signal });

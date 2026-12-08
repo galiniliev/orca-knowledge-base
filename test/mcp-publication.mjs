@@ -272,6 +272,33 @@ try {
     assert.equal(result(response).text, "Read the replay before removing the live check.");
   }
 
+  const importedFolder = join(root, "imported-vault");
+  await configure(importedFolder, sharedBrowse.revision, false);
+  const guide = "Read the replay before removing the live check. See [source](missing.md).";
+  await writeFile(join(botFolder, "guides", "replay.md"), guide);
+  const runImport = () => execFileSync(process.execPath, [
+    join(plugin, "import.mjs"), "--profile", root, "--from", botFolder, "--into", importedFolder,
+  ]);
+  runImport();
+  runImport();
+  assert.equal(
+    execFileSync("git", ["-C", importedFolder, "rev-list", "--count", "HEAD"], {
+      encoding: "utf8",
+    }).trim(),
+    "2", // The original managed page and the guide, each imported exactly once.
+  );
+  for (const id of [botId, otherBotId]) {
+    const client = await open(id, true);
+    const found = result(await client.callTool({
+      name: "knowledge_search", arguments: { query: "removing the live check" },
+    }));
+    assert.equal(found.records.length, 1);
+    const { record } = result(await read(client, found.records[0].id));
+    assert.equal(record.body, guide);
+    assert.equal(record.metadata.imported_from.path, "guides/replay.md");
+    assert((await save(client, note)).isError);
+  }
+
   console.log(
     "MCP: shared edits, scoped retrieval and verification, evidence-backed remember, opt-in writes, Git history, replay, revocation, dedicated bot separation, and explicit read-only files passed",
   );

@@ -263,14 +263,19 @@ export class KnowledgeStore {
 
   mutate(
     input: KnowledgeMutation,
-    access: KnowledgeStoreAccess
+    access: KnowledgeStoreAccess,
+    importing = false
   ): Promise<KnowledgePublicationReceipt> {
     if (access.memoryFlush) {
       throw new Error('Knowledge memory flush permits only remember and save_page persistence')
     }
     return this.run(access, true, () =>
-      publishKnowledgeLifecycleMutation(input, this.mutationContext(), access, () =>
-        this.catalog(access)
+      publishKnowledgeLifecycleMutation(
+        input,
+        this.mutationContext(),
+        access,
+        () => this.catalog(access),
+        importing
       )
     )
   }

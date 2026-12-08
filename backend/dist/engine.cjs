@@ -8949,6 +8949,7 @@ __export(knowledge_worker_service_exports, {
   listFolderDocuments: () => listFolderDocuments,
   listFolderRecords: () => listFolderRecords,
   readFolderDocument: () => readFolderDocument,
+  readKnowledgeImport: () => readKnowledgeImport,
   withFileTransactionLock: () => withFileTransactionLock
 });
 module.exports = __toCommonJS(knowledge_worker_service_exports);
@@ -39592,7 +39593,7 @@ function resolveKnowledgeBatchReferences(input2, ids3) {
 }
 
 // backend/src/knowledge-batch.ts
-function prepareKnowledgeBatch(input2, catalog, scope, agentId, now, guards2) {
+function prepareKnowledgeBatch(input2, catalog, scope, agentId, now, guards2, importing = false) {
   const ids3 = new Map(input2.items.map((item) => [item.key, item.input.id ?? (0, import_node_crypto12.randomUUID)()]));
   if (new Set(ids3.values()).size !== ids3.size) {
     throw new Error("Knowledge batch edits the same record more than once");
@@ -39600,7 +39601,7 @@ function prepareKnowledgeBatch(input2, catalog, scope, agentId, now, guards2) {
   const items2 = input2.items.map(
     (item) => knowledgeBatchItemSchema.parse({
       ...item,
-      input: resolveKnowledgeBatchReferences(item.input, ids3)
+      input: importing ? item.input : resolveKnowledgeBatchReferences(item.input, ids3)
     })
   );
   const records = [];
@@ -39683,7 +39684,7 @@ function prepareKnowledgeBatch(input2, catalog, scope, agentId, now, guards2) {
     true
   );
   const issue2 = validated.diagnostics.find(
-    (problem) => changedPaths.has(problem.path) && problem.code !== "filing"
+    (problem) => changedPaths.has(problem.path) && problem.code !== "filing" && !(importing && (problem.code === "missing-link" || problem.code === "ambiguous-link"))
   );
   if (issue2) {
     throw new Error(`Invalid Knowledge batch: ${issue2.message}`);
@@ -40379,7 +40380,7 @@ function prepareKnowledgeBodyEdit(input2, catalog, scope, agentId, now, guards2)
 }
 
 // backend/src/knowledge-lifecycle.ts
-function prepareKnowledgeMutation(input2, catalog, scope, agentId, now, journal) {
+function prepareKnowledgeMutation(input2, catalog, scope, agentId, now, journal, importing = false) {
   if (!catalog.ontology || input2.expectedOntologyFingerprint !== catalog.ontology.fingerprint) {
     throw new Error("Knowledge ontology changed; read its current fingerprint before writing");
   }
@@ -40388,7 +40389,7 @@ function prepareKnowledgeMutation(input2, catalog, scope, agentId, now, journal)
   }
   const guards2 = journal.guards(scope);
   if (input2.operation === "publish_batch") {
-    return prepareKnowledgeBatch(input2, catalog, scope, agentId, now, guards2);
+    return prepareKnowledgeBatch(input2, catalog, scope, agentId, now, guards2, importing);
   }
   if (input2.operation === "extract_section") {
     return prepareKnowledgeSectionExtraction(input2, catalog, scope, agentId, now, guards2);
@@ -40459,7 +40460,7 @@ function prepareKnowledgeMutation(input2, catalog, scope, agentId, now, journal)
     guards: [{ id: target2.metadata.id, state: "superseded" }]
   };
 }
-function publishKnowledgeLifecycleMutation(input2, context, access2, readCatalog) {
+function publishKnowledgeLifecycleMutation(input2, context, access2, readCatalog, importing = false) {
   const value = knowledgeMutationSchema.parse(input2);
   const operation = "undoOfRequestId" in value && value.undoOfRequestId ? `${value.operation}_undo` : value.operation;
   return publishKnowledgeMutation(
@@ -40470,7 +40471,15 @@ function publishKnowledgeLifecycleMutation(input2, context, access2, readCatalog
     value.expectedVaultId,
     access2,
     readCatalog,
-    async (catalog, now) => prepareKnowledgeMutation(value, catalog, access2.scope, access2.agentId, now, context.journal),
+    async (catalog, now) => prepareKnowledgeMutation(
+      value,
+      catalog,
+      access2.scope,
+      access2.agentId,
+      now,
+      context.journal,
+      importing
+    ),
     value.operation === "publish_batch" ? { source: value.source, expectedPreviousRequestId: value.expectedPreviousRequestId } : void 0
   );
 }
@@ -40668,7 +40677,7 @@ var KnowledgeStore = class {
       () => recoverKnowledgeMutation(value, this.mutationContext(), access2)
     );
   }
-  mutate(input2, access2) {
+  mutate(input2, access2, importing = false) {
     if (access2.memoryFlush) {
       throw new Error("Knowledge memory flush permits only remember and save_page persistence");
     }
@@ -40679,7 +40688,8 @@ var KnowledgeStore = class {
         input2,
         this.mutationContext(),
         access2,
-        () => this.catalog(access2)
+        () => this.catalog(access2),
+        importing
       )
     );
   }
@@ -40981,7 +40991,7 @@ var knowledgeAccessStampSchema = lazyZodSchema(
 );
 
 // backend/src/knowledge-worker-service.ts
-var import_node_path29 = require("node:path");
+var import_node_path30 = require("node:path");
 
 // orca/src/shared/knowledge/knowledge-binding.ts
 var knowledgeBindingSchema = lazyZodSchema(
@@ -41526,6 +41536,64 @@ var KnowledgeRegistry = class _KnowledgeRegistry {
   }
 };
 
+// backend/src/knowledge-import.ts
+var import_node_path29 = require("node:path");
+async function readKnowledgeImport(root, path) {
+  const raw = await readFolderDocument(root, path, true);
+  let body = raw;
+  let title;
+  let id2;
+  const header = /^(?:---\r?\n)([\s\S]*?)^---(?:\r?\n|$)/m.exec(raw);
+  if (raw.startsWith("---\n") || raw.startsWith("---\r\n")) {
+    if (!header || header.index !== 0) throw new Error("Unclosed Markdown frontmatter");
+    const metadata = parseKnowledgeYaml(header[1]);
+    if (metadata?.format === "knowledge-record-v1") {
+      const record2 = decodeKnowledgeRecord(path, Buffer.from(raw));
+      if (record2.metadata.kind !== "page" || record2.metadata.lifecycle !== "active" || record2.metadata.scope.visibility !== "private") {
+        return {
+          skipped: "Legacy assertions, inactive pages and conversation records are not imported"
+        };
+      }
+      id2 = record2.metadata.id;
+      body = record2.body;
+    }
+    if (typeof metadata?.title === "string") title = metadata.title.trim();
+  }
+  title ||= knowledgePageSections(body).find((heading) => heading.level === 1)?.heading.trim();
+  title ||= import_node_path29.posix.basename(path, import_node_path29.posix.extname(path)).replace(/[-_]+/g, " ").trim() || path;
+  if (!body.trim()) return { skipped: "Empty document" };
+  const parts = [];
+  const headings = knowledgePageSections(body).map(({ start }) => start);
+  for (let offset = 0; offset < body.length; ) {
+    let end = Math.min(body.length, offset + 12e3);
+    if (end < body.length) {
+      const minimum = offset + Math.max(6e3, Math.ceil(body.length / 25));
+      const boundary = headings.findLast((start) => start <= end && start > minimum) ?? body.lastIndexOf("\n", end - 1) + 1;
+      if (boundary > minimum) end = boundary;
+      else if (/^[\uDC00-\uDFFF]$/.test(body[end])) end--;
+    }
+    parts.push(body.slice(offset, end));
+    offset = end;
+  }
+  const provenance = { path, sha256: knowledgeDigest(raw), ...id2 ? { recordId: id2 } : {} };
+  return {
+    requestId: knowledgePublicationId(JSON.stringify(["markdown-import", root, path])),
+    items: parts.map((part, index) => {
+      const suffix = parts.length > 1 ? ` (part ${index + 1} of ${parts.length})` : "";
+      return {
+        key: `part-${index + 1}`,
+        kind: "page",
+        input: {
+          type: "note",
+          title: title.slice(0, 200 - suffix.length) + suffix,
+          body: part,
+          metadata: { imported_from: provenance }
+        }
+      };
+    })
+  };
+}
+
 // backend/src/knowledge-worker-service.ts
 function assertAuthority(authority) {
   if (!(authority.revocation instanceof SharedArrayBuffer) || authority.revocation.byteLength !== 4 || Atomics.load(new Int32Array(authority.revocation), 0) !== 0) {
@@ -41547,7 +41615,7 @@ var KnowledgeWorkerService = class {
     }
     return registry2;
   }
-  async handle(request) {
+  async handle(request, localImport = false) {
     const { authority } = request;
     assertAuthority(authority);
     const memoryFlush = authority.memoryFlush ? knowledgeMemoryFlushSchema.parse(authority.memoryFlush) : void 0;
@@ -41584,7 +41652,7 @@ var KnowledgeWorkerService = class {
         return configured.binding;
       }
       const { manifest, statePath } = registry3.store(configured.binding.vaultId);
-      const key2 = (0, import_node_path29.join)(request.registryDirectory, configured.binding.vaultId);
+      const key2 = (0, import_node_path30.join)(request.registryDirectory, configured.binding.vaultId);
       if (!this.stores.has(key2)) {
         const location = await openKnowledgeStoreLocation(
           configured.binding,
@@ -41633,11 +41701,12 @@ var KnowledgeWorkerService = class {
     if (request.operation === "attachPinned" && JSON.stringify(knowledgeAccessStampSchema.parse(request.access)) !== JSON.stringify(stamp3)) {
       throw new Error("Knowledge file attachment access changed during the source read");
     }
+    const importing = localImport && audience.kind === "operator" && request.operation === "mutate" && request.input.operation === "publish_batch";
     const access2 = {
-      agentId: audience.kind === "owner-private" ? request.writerBotId ?? botId : botId,
+      agentId: importing ? "local-import" : audience.kind === "owner-private" ? request.writerBotId ?? botId : botId,
       ...memoryFlush ? { memoryFlush } : {},
       scope: audience.kind === "conversation" && !grant ? { visibility: "conversation", sessionId: audience.sessionId } : { visibility: "private" },
-      writesEnabled: authority.writesEnabled && binding.writesEnabled && audience.kind !== "operator" && grant !== "read",
+      writesEnabled: importing || authority.writesEnabled && binding.writesEnabled && audience.kind !== "operator" && grant !== "read",
       assertCurrent: () => {
         assertCurrent();
         if (audience.kind === "conversation" && registry2.grant(binding.vaultId, audience.sessionKey) !== grant) {
@@ -41645,7 +41714,7 @@ var KnowledgeWorkerService = class {
         }
       }
     };
-    const key = (0, import_node_path29.join)(request.registryDirectory, binding.vaultId);
+    const key = (0, import_node_path30.join)(request.registryDirectory, binding.vaultId);
     let store = this.stores.get(key);
     if (!store) {
       const { manifest, statePath } = registry2.store(binding.vaultId);
@@ -41685,7 +41754,7 @@ var KnowledgeWorkerService = class {
       access2.assertCurrent();
       return { path: record2.path };
     }
-    const result2 = request.operation === "relink" ? await store.relink(request.input, access2) : request.operation === "attach" || request.operation === "attachPinned" ? await store.attach(request.input, access2) : request.operation === "memoryContext" ? await store.memoryContext(request.input, access2) : request.operation === "read" ? await store.read(access2) : request.operation === "mutate" ? await store.mutate(request.input, access2) : request.operation === "recover" ? await store.recover(request.input, access2) : request.operation === "remember" ? await store.remember(request.input, access2) : request.operation === "query" ? await store.query(request.input, access2) : await store.savePage(knowledgeSavePageSchema.parse(request.input), access2);
+    const result2 = request.operation === "relink" ? await store.relink(request.input, access2) : request.operation === "attach" || request.operation === "attachPinned" ? await store.attach(request.input, access2) : request.operation === "memoryContext" ? await store.memoryContext(request.input, access2) : request.operation === "read" ? await store.read(access2) : request.operation === "mutate" ? await store.mutate(request.input, access2, importing) : request.operation === "recover" ? await store.recover(request.input, access2) : request.operation === "remember" ? await store.remember(request.input, access2) : request.operation === "query" ? await store.query(request.input, access2) : await store.savePage(knowledgeSavePageSchema.parse(request.input), access2);
     access2.assertCurrent();
     if (request.operation === "query" && request.input.operation === "status" && audience.kind !== "conversation" && typeof result2 === "object" && result2 !== null) {
       return boundedKnowledgeResponse({
@@ -41714,5 +41783,6 @@ var KnowledgeWorkerService = class {
   listFolderDocuments,
   listFolderRecords,
   readFolderDocument,
+  readKnowledgeImport,
   withFileTransactionLock
 });

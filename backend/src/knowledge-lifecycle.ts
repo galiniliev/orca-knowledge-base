@@ -35,7 +35,8 @@ export function prepareKnowledgeMutation(
   scope: KnowledgeScope,
   agentId: string,
   now: string,
-  journal: KnowledgePublicationJournal
+  journal: KnowledgePublicationJournal,
+  importing = false
 ): PreparedKnowledgePublication {
   if (!catalog.ontology || input.expectedOntologyFingerprint !== catalog.ontology.fingerprint) {
     throw new Error('Knowledge ontology changed; read its current fingerprint before writing')
@@ -45,7 +46,7 @@ export function prepareKnowledgeMutation(
   }
   const guards = journal.guards(scope)
   if (input.operation === 'publish_batch') {
-    return prepareKnowledgeBatch(input, catalog, scope, agentId, now, guards)
+    return prepareKnowledgeBatch(input, catalog, scope, agentId, now, guards, importing)
   }
   if (input.operation === 'extract_section') {
     return prepareKnowledgeSectionExtraction(input, catalog, scope, agentId, now, guards)
@@ -126,7 +127,8 @@ export function publishKnowledgeLifecycleMutation(
   input: KnowledgeMutation,
   context: KnowledgeMutationContext,
   access: KnowledgeMutationAccess,
-  readCatalog: () => Promise<KnowledgeCatalog>
+  readCatalog: () => Promise<KnowledgeCatalog>,
+  importing = false
 ) {
   const value = knowledgeMutationSchema.parse(input)
   const operation =
@@ -142,7 +144,15 @@ export function publishKnowledgeLifecycleMutation(
     access,
     readCatalog,
     async (catalog, now) =>
-      prepareKnowledgeMutation(value, catalog, access.scope, access.agentId, now, context.journal),
+      prepareKnowledgeMutation(
+        value,
+        catalog,
+        access.scope,
+        access.agentId,
+        now,
+        context.journal,
+        importing
+      ),
     value.operation === 'publish_batch'
       ? { source: value.source, expectedPreviousRequestId: value.expectedPreviousRequestId }
       : undefined

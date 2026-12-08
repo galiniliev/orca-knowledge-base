@@ -29,7 +29,8 @@ export function prepareKnowledgeBatch(
   scope: KnowledgeScope,
   agentId: string,
   now: string,
-  guards: ReadonlyMap<string, 'withdrawn' | 'superseded'>
+  guards: ReadonlyMap<string, 'withdrawn' | 'superseded'>,
+  importing = false
 ): PreparedKnowledgePublication {
   const ids = new Map(input.items.map((item) => [item.key, item.input.id ?? randomUUID()]))
   if (new Set(ids.values()).size !== ids.size) {
@@ -38,7 +39,7 @@ export function prepareKnowledgeBatch(
   const items = input.items.map((item) =>
     knowledgeBatchItemSchema.parse({
       ...item,
-      input: resolveKnowledgeBatchReferences(item.input, ids)
+      input: importing ? item.input : resolveKnowledgeBatchReferences(item.input, ids)
     })
   )
   const records: KnowledgeRecord[] = []
@@ -137,7 +138,10 @@ export function prepareKnowledgeBatch(
     true
   )
   const issue = validated.diagnostics.find(
-    (problem) => changedPaths.has(problem.path) && problem.code !== 'filing'
+    (problem) =>
+      changedPaths.has(problem.path) &&
+      problem.code !== 'filing' &&
+      !(importing && (problem.code === 'missing-link' || problem.code === 'ambiguous-link'))
   )
   if (issue) {
     throw new Error(`Invalid Knowledge batch: ${issue.message}`)
