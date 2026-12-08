@@ -69,6 +69,37 @@ function createStockStore(profile, botId, { shared = false } = {}) {
     }, options);
   }
 
+  function publish(operation, input, signal) {
+    return forAgent(
+      async (invoke, binding) => {
+        if (!binding.writesEnabled) {
+          throw new Error(
+            "Knowledge writes are disabled. Enable agent saves in the Knowledge tab to write.",
+          );
+        }
+        const { ontologyFingerprint } = await invoke({
+          operation: "query",
+          input: { operation: "status" },
+        });
+        if (!ontologyFingerprint) {
+          throw new Error("Knowledge ontology is unavailable; nothing was saved");
+        }
+        return invoke(
+          {
+            operation,
+            input: {
+              ...input,
+              expectedVaultId: binding.vaultId,
+              expectedOntologyFingerprint: ontologyFingerprint,
+            },
+          },
+          true,
+        );
+      },
+      { signal, mutation: true },
+    );
+  }
+
   return {
     call(request, signal) {
       return run((invoke) => invoke(request), {
@@ -79,35 +110,17 @@ function createStockStore(profile, botId, { shared = false } = {}) {
     query(input, signal) {
       return forAgent((invoke) => invoke({ operation: "query", input }), { signal });
     },
-    savePage(input, signal) {
+    history(input, signal) {
       return forAgent(
-        async (invoke, binding) => {
-          if (!binding.writesEnabled) {
-            throw new Error(
-              "Knowledge writes are disabled. Enable agent saves in the Knowledge tab to write.",
-            );
-          }
-          const { ontologyFingerprint } = await invoke({
-            operation: "query",
-            input: { operation: "status" },
-          });
-          if (!ontologyFingerprint) {
-            throw new Error("Knowledge ontology is unavailable; nothing was saved");
-          }
-          return invoke(
-            {
-              operation: "savePage",
-              input: {
-                ...input,
-                expectedVaultId: binding.vaultId,
-                expectedOntologyFingerprint: ontologyFingerprint,
-              },
-            },
-            true,
-          );
-        },
-        { signal, mutation: true },
+        (invoke) => invoke({ operation: "recover", input: { ...input, operation: "history" } }),
+        { signal },
       );
+    },
+    savePage(input, signal) {
+      return publish("savePage", input, signal);
+    },
+    editBody(input, signal) {
+      return publish("mutate", { ...input, operation: "edit_body" }, signal);
     },
     async close() {
       await lane;

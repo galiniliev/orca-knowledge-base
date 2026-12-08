@@ -2,6 +2,8 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { isAbsolute } from "node:path";
+import { knowledgeMutationSchema } from "orca-build:src/shared/knowledge/knowledge-mutation";
+import { knowledgeRecoverySchema } from "orca-build:src/shared/knowledge/knowledge-recovery";
 import { knowledgeQuerySchema } from "orca-build:src/shared/knowledge/knowledge-query";
 
 const { createStockStore } = require("./stock-store.cjs");
@@ -27,23 +29,27 @@ async function main() {
         "Before planning a coding change, search for relevant prior decisions and worked examples. Read the best result and verify its evidence against the current repository before acting.",
     },
   );
+  const respond = async (run: () => Promise<unknown>, publication = false) => {
+    try {
+      const value = await run();
+      return {
+        ...(publication ? { isError: (value as { state: string }).state !== "published" } : {}),
+        content: [{ type: "text" as const, text: JSON.stringify(value) }],
+      };
+    } catch (error) {
+      return {
+        isError: true,
+        content: [
+          { type: "text" as const, text: error instanceof Error ? error.message : String(error) },
+        ],
+      };
+    }
+  };
   const tool = (name: string, description: string, inputSchema: z.ZodRawShape, operation: string) =>
     server.registerTool(
       name,
       { description, inputSchema, annotations: { readOnlyHint: true } },
-      async (input, { signal }) => {
-        try {
-          const result = await store.query({ ...input, operation }, signal);
-          return { content: [{ type: "text", text: JSON.stringify(result) }] };
-        } catch (error) {
-          return {
-            isError: true,
-            content: [
-              { type: "text", text: error instanceof Error ? error.message : String(error) },
-            ],
-          };
-        }
-      },
+      (input, { signal }) => respond(() => store.query({ ...input, operation }, signal)),
     );
   const id = z.string().min(1).max(200);
   const hash = z.string().regex(/^[a-f0-9]{16,64}$/);
@@ -125,28 +131,55 @@ async function main() {
     expectedRevision: z.number().int().positive().optional(),
     expectedHash: hash.optional(),
   });
+  const writeAnnotations = { readOnlyHint: false, destructiveHint: false, idempotentHint: true };
   server.registerTool(
     "knowledge_save_page",
     {
       description:
         "Save a Knowledge page when enabled by the owner. For edits, pass the ID, revision and hash from a prior read. Save decisions or analysis as pages, not as verified claims. Do not save secrets.",
       inputSchema: page,
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+      annotations: writeAnnotations,
     },
-    async (input, { signal }) => {
-      try {
-        const receipt = await store.savePage(input, signal);
-        return {
-          isError: receipt.state !== "published",
-          content: [{ type: "text", text: JSON.stringify(receipt) }],
-        };
-      } catch (error) {
-        return {
-          isError: true,
-          content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }],
-        };
-      }
+    (input, { signal }) => respond(() => store.savePage(input, signal), true),
+  );
+  const history = knowledgeRecoverySchema.options.find(
+    (option) => option.shape.operation.value === "history",
+  );
+  if (!history) {
+    throw new Error("Missing Knowledge history schema");
+  }
+  const { operation: _historyOperation, ...historyFields } = history.shape;
+  server.registerTool(
+    "knowledge_history",
+    {
+      description:
+        "Inspect durable publication history for a record. Continue with nextBeforeSequence and the same snapshotSequence.",
+      inputSchema: z.strictObject(historyFields),
+      annotations: { readOnlyHint: true },
     },
+    (input, { signal }) => respond(() => store.history(input, signal)),
+  );
+  const edit = knowledgeMutationSchema.options.find(
+    (option) => option.shape.operation.value === "edit_body",
+  );
+  if (!edit) {
+    throw new Error("Missing Knowledge edit_body schema");
+  }
+  const {
+    operation: _editOperation,
+    expectedVaultId: _vault,
+    expectedOntologyFingerprint: _ontology,
+    ...editFields
+  } = edit.shape as z.ZodRawShape;
+  server.registerTool(
+    "knowledge_edit_body",
+    {
+      description:
+        "Replace a UTF-16 [start,end) range of a current page without changing its title or metadata. Use the ID, revision and hash from a prior read.",
+      inputSchema: z.strictObject(editFields),
+      annotations: writeAnnotations,
+    },
+    (input, { signal }) => respond(() => store.editBody(input, signal), true),
   );
   const transport = new StdioServerTransport();
   transport.onclose = () => {
