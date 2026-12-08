@@ -34284,8 +34284,12 @@ function queryCatalog(value, catalog, manifest, db, partitionKey, writesEnabled,
         claims: catalog.current.filter((record2) => record2.metadata.kind === "claim").length,
         relationships: catalog.current.filter((record2) => record2.metadata.kind === "relationship").length
       },
-      diagnostics: catalog.diagnostics.slice(0, 1e3),
-      diagnosticsTruncated: catalog.diagnostics.length > 1e3,
+      diagnostics: catalog.diagnostics.slice(0, 10).map(({ path, message, ...issue2 }) => ({
+        ...issue2,
+        path: path.slice(0, 256),
+        message: message.slice(0, 256)
+      })),
+      diagnosticsTruncated: catalog.diagnostics.length > 10,
       coverage,
       snapshot
     };

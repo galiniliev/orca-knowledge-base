@@ -277,6 +277,8 @@ try {
   const importedFolder = join(root, "imported-vault");
   await configure(importedFolder, sharedBrowse.revision, false);
   const guide = "Read the replay before removing the live check. See [source](missing.md).";
+  await writeFile(join(botFolder, "guides", "links.md"),
+    Array.from({ length: 160 }, (_, i) => `[source](missing-${i}-${"x".repeat(125)}.md)`).join("\n"));
   await writeFile(join(botFolder, "guides", "replay.md"), guide);
   const runImport = () => execFileSync(process.execPath, [
     join(plugin, "import.mjs"), "--profile", root, "--from", botFolder, "--into", importedFolder,
@@ -287,10 +289,12 @@ try {
     execFileSync("git", ["-C", importedFolder, "rev-list", "--count", "HEAD"], {
       encoding: "utf8",
     }).trim(),
-    "2", // The original managed page and the guide, each imported exactly once.
+    "3", // The original managed page, link fixture and guide, each imported exactly once.
   );
   for (const id of [botId, otherBotId]) {
     const client = await open(id, true);
+    const status = result(await client.callTool({ name: "knowledge_status", arguments: {} }));
+    assert.deepEqual(status.coverage, { complete: false });
     const found = result(await client.callTool({
       name: "knowledge_search", arguments: { query: "removing the live check" },
     }));

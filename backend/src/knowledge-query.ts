@@ -77,8 +77,12 @@ function queryCatalog(
         relationships: catalog.current.filter((record) => record.metadata.kind === 'relationship')
           .length
       },
-      diagnostics: catalog.diagnostics.slice(0, 1000),
-      diagnosticsTruncated: catalog.diagnostics.length > 1000,
+      diagnostics: catalog.diagnostics.slice(0, 10).map(({ path, message, ...issue }) => ({
+        ...issue,
+        path: path.slice(0, 256),
+        message: message.slice(0, 256)
+      })),
+      diagnosticsTruncated: catalog.diagnostics.length > 10,
       coverage,
       snapshot
     }
