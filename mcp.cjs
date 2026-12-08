@@ -36655,6 +36655,7 @@ var StdioServerTransport = class {
 
 // backend/src/stock-mcp.ts
 var import_node_path = require("node:path");
+var import_promises = require("node:fs/promises");
 
 // orca/src/shared/schema/lazy-zod-schema.ts
 var lazyResolvers = /* @__PURE__ */ new WeakMap();
@@ -37296,7 +37297,7 @@ async function main() {
       "Usage: node mcp.cjs /absolute/path/to/orca-profile [--bot <bot-id> [--shared] [--read-files <vault-id>]]"
     );
   }
-  const store = createStockStore(profile, botId, { shared });
+  const store = createStockStore(await (0, import_promises.realpath)(profile), botId, { shared });
   const server = new McpServer(
     { name: "orca-knowledge", version: "0.1.0" },
     {

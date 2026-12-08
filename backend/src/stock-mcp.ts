@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { isAbsolute } from "node:path";
+import { realpath } from "node:fs/promises";
 import { knowledgeMutationSchema } from "orca-build:src/shared/knowledge/knowledge-mutation";
 import { knowledgeRememberSchema } from "orca-build:src/shared/knowledge/knowledge-remember";
 import { knowledgeRecoverySchema } from "orca-build:src/shared/knowledge/knowledge-recovery";
@@ -27,7 +28,7 @@ async function main() {
       "Usage: node mcp.cjs /absolute/path/to/orca-profile [--bot <bot-id> [--shared] [--read-files <vault-id>]]",
     );
   }
-  const store = createStockStore(profile, botId, { shared });
+  const store = createStockStore(await realpath(profile), botId, { shared });
   const server = new McpServer(
     { name: "orca-knowledge", version: "0.1.0" },
     {

@@ -22,7 +22,7 @@ const botStore = createStockStore(root, botId);
 const otherBotStore = createStockStore(root, otherBotId);
 const folder = join(root, "vault");
 const clients = [];
-const open = async (botId, shared = false, fileVault) => {
+const open = async (botId, shared = false, fileVault, profile = root) => {
   const client = new Client({ name: "seeded-check", version: "1.0.0" });
   clients.push(client);
   await client.connect(
@@ -30,7 +30,7 @@ const open = async (botId, shared = false, fileVault) => {
       command: process.execPath,
       args: [
         join(plugin, "mcp.cjs"),
-        root,
+        profile,
         ...(botId ? ["--bot", botId] : []),
         ...(shared ? ["--shared"] : []),
         ...(fileVault ? ["--read-files", fileVault] : []),
@@ -264,8 +264,10 @@ try {
 
   const sharedBrowse = await configure(botFolder, restored.revision + 1, false);
   assert.equal(sharedBrowse.browseOnly, true);
+  const profileAlias = join(root, "profile-alias");
+  await symlink(root, profileAlias, "junction");
   for (const id of [botId, otherBotId]) {
-    const client = await open(id, true, sharedBrowse.vaultId);
+    const client = await open(id, true, sharedBrowse.vaultId, profileAlias);
     const response = await client.callTool({
       name: "knowledge_read_file", arguments: { path: "guides/replay.md" },
     });
