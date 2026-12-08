@@ -204,11 +204,17 @@ try {
   assert.equal(git("rev-list", "--count", "HEAD"), "3");
   const botFolder = join(root, "bot-vault");
   await configureStore(botStore, botId, botFolder, null, true);
-  await assert.rejects(
-    configureStore(otherBotStore, otherBotId, botFolder, null, true),
-    /Turn off agent saves/,
+  const browseOnly = await configureStore(otherBotStore, otherBotId, botFolder, null, true);
+  assert.equal(browseOnly.browseOnly, true);
+  assert.equal(browseOnly.writesEnabled, false);
+  await assert.rejects(otherBotStore.query({ operation: "records" }), /browsing only/);
+  await configureStore(
+    otherBotStore,
+    otherBotId,
+    join(root, "other-bot-vault"),
+    browseOnly.revision,
+    false,
   );
-  await configureStore(otherBotStore, otherBotId, join(root, "other-bot-vault"), null, false);
   const botClient = await open(botId);
   const otherBotClient = await open(otherBotId);
   const profileClient = await open();

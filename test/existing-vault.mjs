@@ -31,20 +31,23 @@ try {
   await writeFile(join(folder, "conversations", "hidden", "page.md"), "Not in this scope");
   activate({ panels: { handle: (name, handler) => handlers.set(name, handler) } });
   const input = { folder, create: false, expectedRevision: null };
-  await assert.rejects(
-    request("configure", { ...input, requestId: randomUUID(), writesEnabled: true }),
-    /Turn off agent saves/,
-  );
-  assert.equal(await request("binding", null), null);
   const bound = await request("configure", {
     ...input,
     requestId: randomUUID(),
-    writesEnabled: false,
+    writesEnabled: true,
   });
   assert.equal(bound.vaultId, vaultId);
   assert.equal(bound.browseOnly, true);
   assert.equal(bound.writesEnabled, false);
-  const stamp = { vaultId, revision: bound.revision };
+  const resaved = await request("configure", {
+    ...input,
+    expectedRevision: bound.revision,
+    requestId: randomUUID(),
+    writesEnabled: true,
+  });
+  assert.equal(resaved.browseOnly, true);
+  assert.equal(resaved.writesEnabled, false);
+  const stamp = { vaultId, revision: resaved.revision };
   await deactivate();
   activate({ panels: { handle: (name, handler) => handlers.set(name, handler) } });
   const listed = await request("files", { ...stamp, offset: 0 });

@@ -13,7 +13,7 @@ Browse and search a Git-backed Knowledge folder in stock Orca. The **Knowledge**
 2. Review Orca's normal trusted-worker consent prompt and open **Knowledge** in the right sidebar of a workspace.
 3. Under **Configure**, enter an absolute path on this computer. For testing, use a dedicated local Git repository. The plugin can create the folder if needed; it does not pull, push, reset, or delete the previous folder.
 
-Leave Bot ID blank to configure the shared Knowledge folder for this profile. Only bots explicitly connected to it get access. A bot can instead have a dedicated folder. Browse shows visible `.md`, `.markdown`, and `.txt` files in the connected folder, including untracked files. These files are not imported or made available to `knowledge_search`; that tool searches validated Knowledge records. An existing Knowledge vault from another registry can be connected with agent saves off. Browse reads its Markdown, including private pages, but excludes conversation partitions and retained artifacts. No files are imported or modified. Validated Records and agent tools require the original registry and journal. Keep the folder and the `plugin-knowledge` directory under your Orca profile together when backing up.
+Leave Bot ID blank to configure the shared Knowledge folder for this profile. Only bots explicitly connected to it get access. A bot can instead have a dedicated folder. Browse shows visible `.md`, `.markdown`, and `.txt` files in the connected folder, including untracked files. These files are not imported or made available to `knowledge_search`; that tool searches validated Knowledge records. An existing Knowledge vault from another registry connects for browsing automatically, even if the saves switch was on. Agent saves stay off for that connection. Browse reads its Markdown, including private pages, but excludes conversation partitions and retained artifacts. No files are imported or modified. Validated Records and agent tools require the original registry and journal. Keep the folder and the `plugin-knowledge` directory under your Orca profile together when backing up.
 
 ## Connect local agents through MCP
 
@@ -39,7 +39,7 @@ Use a fresh chat after adding the tool. All connected bots use the same records,
 ## Connect Knowledge to one Orca bot with a dedicated folder
 
 1. Run `orca bot list --json` and copy the target bot’s `id` on this host.
-2. In **Knowledge → Configure**, enter that ID and select **Select Knowledge folder scope**. Connect a dedicated folder. A bot cannot attach another scope's already registered vault. Leave saves off if the bot should only read.
+2. In **Knowledge → Configure**, enter that ID and select **Select Knowledge folder scope**. Connect a dedicated folder. A bot cannot use another scope’s registered vault for agent tools. Leave saves off if the bot should only read.
 3. Add Knowledge to this bot’s own tools (example for macOS/Linux; use your actual absolute paths):
 
    ```sh

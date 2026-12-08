@@ -230,11 +230,6 @@ export class KnowledgeRegistry {
           throw new Error('Knowledge configuration changed; refresh before saving')
         }
         let store = this.db.prepare('SELECT vault_id,state FROM stores WHERE folder=?').get(folder)
-        if ((existing || store?.state === 'browse-only') && input.writesEnabled) {
-          throw new Error(
-            'This vault is not registered for agent tools in this profile. Turn off agent saves to connect it for read-only browsing.'
-          )
-        }
         if (!store) {
           const vaultId = existing?.vaultId ?? randomUUID()
           if (existing && this.db.prepare('SELECT 1 FROM stores WHERE vault_id=?').get(vaultId)) {
@@ -253,7 +248,7 @@ export class KnowledgeRegistry {
             input.botId,
             store.vault_id,
             (previous?.revision ?? 0) + 1,
-            input.writesEnabled ? 1 : 0
+            input.writesEnabled && store.state !== 'browse-only' ? 1 : 0
           )
         this.db
           .prepare(
