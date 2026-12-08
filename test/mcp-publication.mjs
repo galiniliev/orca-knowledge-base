@@ -82,8 +82,35 @@ try {
   );
   assert.match((await save(b, note)).content[0].text, /different input or authority/);
   const page = receipt.items[0];
+  const call = (name, args) => b.callTool({ name, arguments: args }).then(result);
+  const lookup = await call("knowledge_lookup", { query: "  COMMUNITY GARDEN  " });
+  assert.equal(lookup.state, "found");
+  assert.equal(lookup.records[0].id, page.id);
+  const inventory = await call("knowledge_records", { kind: "page", type: "project" });
+  assert.deepEqual(
+    inventory.records.map(({ id }) => id),
+    [page.id],
+  );
+  assert.equal((await call("knowledge_records", { kind: "claim" })).total, 0);
+  assert.equal((await call("knowledge_connections", { id: page.id, direction: "links" })).total, 0);
+  const invalidRange = await b.callTool({
+    name: "knowledge_timeline",
+    arguments: { since: "2026-02-31" },
+  });
+  assert(invalidRange.isError, JSON.stringify(invalidRange));
+  assert.match(invalidRange.content[0].text, /real YYYY-MM-DD/);
   const shown = result(await read(b, page.id)).record;
   assert.equal(shown.body.trim(), note.body);
+  const recorded = shown.metadata.recorded_at;
+  const timeline = await call("knowledge_timeline", {
+    timeField: "recorded_at",
+    since: recorded,
+    until: recorded,
+  });
+  assert.deepEqual(
+    timeline.items.map(({ record }) => record.id),
+    [page.id],
+  );
   const revision = {
     requestId: randomUUID(),
     id: page.id,
