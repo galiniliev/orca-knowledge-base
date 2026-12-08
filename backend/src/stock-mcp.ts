@@ -6,11 +6,16 @@ import { isAbsolute } from "node:path";
 const { createStockStore } = require("./stock-store.cjs");
 
 async function main() {
-  const [profile, ...rest] = process.argv.slice(2);
-  if (!profile || !isAbsolute(profile) || rest.length) {
-    throw new Error("Usage: node mcp.cjs /absolute/path/to/orca-profile");
+  const [profile, flag, botId, ...rest] = process.argv.slice(2);
+  if (
+    !profile ||
+    !isAbsolute(profile) ||
+    rest.length ||
+    (flag !== undefined && (flag !== "--bot" || !botId))
+  ) {
+    throw new Error("Usage: node mcp.cjs /absolute/path/to/orca-profile [--bot <bot-id>]");
   }
-  const store = createStockStore(profile);
+  const store = createStockStore(profile, botId);
   const server = new McpServer(
     { name: "orca-knowledge", version: "0.1.0" },
     {

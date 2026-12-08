@@ -36657,11 +36657,11 @@ var StdioServerTransport = class {
 var import_node_path = require("node:path");
 var { createStockStore } = require("./stock-store.cjs");
 async function main() {
-  const [profile, ...rest] = process.argv.slice(2);
-  if (!profile || !(0, import_node_path.isAbsolute)(profile) || rest.length) {
-    throw new Error("Usage: node mcp.cjs /absolute/path/to/orca-profile");
+  const [profile, flag, botId, ...rest] = process.argv.slice(2);
+  if (!profile || !(0, import_node_path.isAbsolute)(profile) || rest.length || flag !== void 0 && (flag !== "--bot" || !botId)) {
+    throw new Error("Usage: node mcp.cjs /absolute/path/to/orca-profile [--bot <bot-id>]");
   }
-  const store = createStockStore(profile);
+  const store = createStockStore(profile, botId);
   const server = new McpServer(
     { name: "orca-knowledge", version: "0.1.0" },
     {

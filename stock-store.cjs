@@ -3,9 +3,17 @@ const { KnowledgeWorkerService, withFileTransactionLock } = require("./backend/d
 
 const scope = "plugin-knowledge";
 
-function createStockStore(profile) {
+function createStockStore(profile, botId) {
+  if (
+    botId !== undefined &&
+    (typeof botId !== "string" || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(botId))
+  ) {
+    throw new Error("Use the exact bot ID from Orca, not its display name");
+  }
+  const agentId = botId ?? scope;
   const service = new KnowledgeWorkerService();
-  const registryDirectory = join(profile, "plugin-knowledge");
+  const pluginDirectory = join(profile, "plugin-knowledge");
+  const registryDirectory = botId ? join(pluginDirectory, "bots", botId) : pluginDirectory;
   let lane = Promise.resolve();
   let nextId = 0;
   let agentVault;
@@ -23,8 +31,8 @@ function createStockStore(profile) {
           registryDirectory,
           authority: {
             audience: write
-              ? { kind: "owner-private", botId: scope, sessionId: "local-mcp" }
-              : { kind: "operator", botId: scope },
+              ? { kind: "owner-private", botId: agentId, sessionId: "local-mcp" }
+              : { kind: "operator", botId: agentId },
             writesEnabled: write,
             expectedBinding,
             revocation,
@@ -32,7 +40,7 @@ function createStockStore(profile) {
         });
       try {
         return await (mutation
-          ? withFileTransactionLock(join(registryDirectory, "stock-operation"), () => apply(invoke))
+          ? withFileTransactionLock(join(pluginDirectory, "stock-operation"), () => apply(invoke))
           : apply(invoke));
       } finally {
         signal?.removeEventListener("abort", revoke);

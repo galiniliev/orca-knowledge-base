@@ -18,6 +18,9 @@ import {
   Tree,
 } from "orca";
 import {
+  applyBotScope,
+  botDraft,
+  botScope,
   browse,
   busy,
   connect,
@@ -49,7 +52,23 @@ function Configure() {
   const selected = read(binding);
   return (
     <Stack gap="md">
-      <Heading level={3}>Knowledge folder</Heading>
+      <Input
+        label="Bot ID (optional)"
+        value={read(botDraft)}
+        onChange={(value) => set(botDraft, value)}
+        placeholder="Leave blank for the profile folder"
+        disabled={read(busy)}
+      />
+      <Button
+        variant="outline"
+        onPress={applyBotScope}
+        disabled={read(busy) || read(botDraft).trim() === read(botScope)}
+      >
+        Select Knowledge folder scope
+      </Button>
+      <Heading level={3}>
+        {read(botScope) ? "Bot Knowledge folder" : "Profile Knowledge folder"}
+      </Heading>
       <Text>
         Choose an absolute folder on the computer running this plugin. Knowledge files stay there;
         the plugin installation is separate.
@@ -73,7 +92,10 @@ function Configure() {
         onChange={(value) => set(writesEnabled, value)}
         disabled={read(busy)}
       />
-      <Button onPress={() => void connect()} disabled={read(busy) || !read(folder).trim()}>
+      <Button
+        onPress={() => void connect()}
+        disabled={read(busy) || !read(folder).trim() || read(botDraft).trim() !== read(botScope)}
+      >
         {selected ? "Save configuration" : "Connect folder"}
       </Button>
       <Callout title="Your files stay yours" icon="branch">
@@ -209,6 +231,11 @@ export default function Panel() {
         >
           <Text>{read(error)}</Text>
         </Callout>
+      ) : null}
+      {read(botScope) ? (
+        <Text muted size="xs">
+          Bot: {read(botScope)}
+        </Text>
       ) : null}
       <Tabs
         label="Knowledge sections"

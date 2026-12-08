@@ -1,20 +1,25 @@
 import stock from "./stock-store.cjs";
 
-let store;
+const stores = new Map();
 
 export default function activate(orca) {
   const profile = process.env.ORCA_USER_DATA_PATH;
   if (!profile) {
     throw new Error("Orca did not provide a profile path for Knowledge");
   }
-  store = stock.createStockStore(profile);
   const handle = (name, makeRequest) => {
-    orca.panels.handle(name, (input, { signal }) => store.call(makeRequest(input), signal));
+    orca.panels.handle(name, (input, { signal }) => {
+      const { botId, ...data } = input ?? {};
+      if (!stores.has(botId)) {
+        stores.set(botId, stock.createStockStore(profile, botId));
+      }
+      return stores.get(botId).call(makeRequest(data, botId), signal);
+    });
   };
   handle("knowledge.binding", () => ({ operation: "binding" }));
-  handle("knowledge.configure", (input) => ({
+  handle("knowledge.configure", (input, botId) => ({
     operation: "configure",
-    input: { ...input, botId: stock.scope, writesEnabled: input.writesEnabled === true },
+    input: { ...input, botId: botId ?? stock.scope, writesEnabled: input.writesEnabled === true },
   }));
   handle("knowledge.browse", (input) => ({
     operation: "query",
@@ -27,5 +32,6 @@ export default function activate(orca) {
 }
 
 export async function deactivate() {
-  await store?.close();
+  await Promise.all([...stores.values()].map((store) => store.close()));
+  stores.clear();
 }

@@ -16,21 +16,28 @@ const plugin = fileURLToPath(new URL("../", import.meta.url));
 const { createStockStore, scope } = require(join(plugin, "stock-store.cjs"));
 const root = await realpath(await mkdtemp(join(tmpdir(), "orca-kb-stdio-write-")));
 const store = createStockStore(root);
+const botId = "36d81788-40d1-4c62-a780-91b3c51229af";
+const otherBotId = "57f89428-92f2-4ec8-a952-83d545768b4e";
+const botStore = createStockStore(root, botId);
+const otherBotStore = createStockStore(root, otherBotId);
 const folder = join(root, "vault");
 const clients = [];
-const open = async () => {
+const open = async (botId) => {
   const client = new Client({ name: "seeded-check", version: "1.0.0" });
   clients.push(client);
   await client.connect(
-    new StdioClientTransport({ command: process.execPath, args: [join(plugin, "mcp.cjs"), root] }),
+    new StdioClientTransport({
+      command: process.execPath,
+      args: [join(plugin, "mcp.cjs"), root, ...(botId ? ["--bot", botId] : [])],
+    }),
   );
   return client;
 };
-const configure = (folder, expectedRevision, writesEnabled) =>
+const configureStore = (store, botId, folder, expectedRevision, writesEnabled) =>
   store.call({
     operation: "configure",
     input: {
-      botId: scope,
+      botId,
       folder,
       create: true,
       expectedRevision,
@@ -38,6 +45,7 @@ const configure = (folder, expectedRevision, writesEnabled) =>
       writesEnabled,
     },
   });
+const configure = (...args) => configureStore(store, scope, ...args);
 const save = (client, input) => client.callTool({ name: "knowledge_save_page", arguments: input });
 const read = (client, id) => client.callTool({ name: "knowledge_read", arguments: { id } });
 const result = (response) => {
@@ -89,11 +97,35 @@ try {
   await configure(join(root, "other-vault"), disabled.revision, true);
   assert.match((await read(a, page.id)).content[0].text, /folder changed/);
   assert.equal(git("rev-list", "--count", "HEAD"), "2");
+  const botFolder = join(root, "bot-vault");
+  await configureStore(botStore, botId, botFolder, null, true);
+  await assert.rejects(
+    configureStore(otherBotStore, otherBotId, botFolder, null, false),
+    /unregistered storage/,
+  );
+  await configureStore(otherBotStore, otherBotId, join(root, "other-bot-vault"), null, false);
+  const botClient = await open(botId);
+  const otherBotClient = await open(otherBotId);
+  const profileClient = await open();
+  const botPage = result(await save(botClient, note)).items[0];
+  assert.equal(result(await read(botClient, botPage.id)).record.body.trim(), note.body);
+  for (const client of [otherBotClient, profileClient]) {
+    const denied = await read(client, botPage.id);
+    assert(denied.isError, JSON.stringify(denied));
+    assert(!denied.content[0].text.includes(note.body));
+  }
+  const invalidOverride = await otherBotClient.callTool({
+    name: "knowledge_save_page",
+    arguments: { ...note, botId },
+  });
+  assert(invalidOverride.isError, JSON.stringify(invalidOverride));
+  assert.match(invalidOverride.content[0].text, /unrecognized key|invalid arguments/i);
+
   console.log(
-    "MCP save: opt-in, concurrent replay, Git history, edited revision, stale fence, revocation, and binding switch all passed",
+    "MCP save: opt-in, concurrent replay, Git history, edited revision, stale fence, revocation, binding switch, and bot separation all passed",
   );
 } finally {
   await Promise.all(clients.map((client) => client.close()));
-  await store.close();
+  await Promise.all([store.close(), botStore.close(), otherBotStore.close()]);
   await rm(root, { recursive: true, force: true });
 }

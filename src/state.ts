@@ -1,13 +1,14 @@
 import { atom, plugin, read, set } from "orca";
 
 type Binding = { folder: string; state: string; revision: number; writesEnabled: boolean };
-type BrowseInput = { query?: string; limit: number; offset: number; snapshot?: string };
+type Scope = { botId?: string };
+type BrowseInput = Scope & { query?: string; limit: number; offset: number; snapshot?: string };
 
 declare module "orca" {
   interface PluginRequests {
-    "knowledge.binding": { input: null; output: Binding | null };
+    "knowledge.binding": { input: Scope | null; output: Binding | null };
     "knowledge.configure": {
-      input: {
+      input: Scope & {
         folder: string;
         expectedRevision: number | null;
         create: boolean;
@@ -18,7 +19,7 @@ declare module "orca" {
     };
     "knowledge.browse": { input: BrowseInput; output: unknown };
     "knowledge.preview": {
-      input: { id: string; expectedHash: string; offset: number };
+      input: Scope & { id: string; expectedHash: string; offset: number };
       output: unknown;
     };
   }
@@ -32,6 +33,26 @@ export type FileRow = {
 };
 export const binding = atom<Binding | null>(null);
 export const folder = atom("");
+export const botScope = atom("knowledge-bot", "", { persist: "workspace" });
+export const botDraft = atom("");
+
+function scope(): Scope {
+  const botId = read(botScope);
+  return botId ? { botId } : {};
+}
+
+export function applyBotScope(): void {
+  const bot = read(botDraft).trim().toLowerCase();
+  if (bot && !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(bot)) {
+    set(
+      error,
+      "Enter the exact bot ID from Orca, or leave the field blank for the profile folder.",
+    );
+    return;
+  }
+  set(botScope, bot);
+  void refresh();
+}
 export const create = atom(false);
 export const writesEnabled = atom(false);
 export const query = atom("");
@@ -88,6 +109,7 @@ export async function refresh(): Promise<void> {
   const current = ++sequence;
   ++requestSequence;
   set(binding, null);
+  set(botDraft, read(botScope));
   set(files, []);
   set(selectedFile, "");
   set(preview, null);
@@ -98,7 +120,7 @@ export async function refresh(): Promise<void> {
   listedQuery = "";
   set(busy, true);
   try {
-    const result = await plugin.request("knowledge.binding", null);
+    const result = await plugin.request("knowledge.binding", read(botScope) ? scope() : null);
     if (current !== sequence) {
       return;
     }
@@ -132,6 +154,7 @@ export async function connect(): Promise<void> {
   }
   const generation = sequence;
   const input = {
+    ...scope(),
     folder: read(folder).trim(),
     expectedRevision: current?.revision ?? null,
     create: read(create),
@@ -179,6 +202,7 @@ export async function browse(append = false, current = sequence): Promise<void> 
     let updated = false;
     const load = (offset: number, observedSnapshot?: string) =>
       plugin.request("knowledge.browse", {
+        ...scope(),
         ...(term ? { query: term } : {}),
         limit: 50,
         offset,
@@ -270,6 +294,7 @@ export async function selectFile(key: string, append = false): Promise<void> {
   try {
     const result = object(
       await plugin.request("knowledge.preview", {
+        ...scope(),
         id: item.id,
         expectedHash: item.hash,
         offset,
