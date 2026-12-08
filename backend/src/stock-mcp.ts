@@ -7,15 +7,18 @@ const { createStockStore } = require("./stock-store.cjs");
 
 async function main() {
   const [profile, flag, botId, ...rest] = process.argv.slice(2);
+  const shared = rest.length === 1 && rest[0] === "--shared";
   if (
     !profile ||
     !isAbsolute(profile) ||
-    rest.length ||
+    (rest.length > 0 && !shared) ||
     (flag !== undefined && (flag !== "--bot" || !botId))
   ) {
-    throw new Error("Usage: node mcp.cjs /absolute/path/to/orca-profile [--bot <bot-id>]");
+    throw new Error(
+      "Usage: node mcp.cjs /absolute/path/to/orca-profile [--bot <bot-id> [--shared]]",
+    );
   }
-  const store = createStockStore(profile, botId);
+  const store = createStockStore(profile, botId, { shared });
   const server = new McpServer(
     { name: "orca-knowledge", version: "0.1.0" },
     {

@@ -1,4 +1,5 @@
 import stock from "./stock-store.cjs";
+import engine from "./backend/dist/engine.cjs";
 
 const stores = new Map();
 
@@ -7,28 +8,54 @@ export default function activate(orca) {
   if (!profile) {
     throw new Error("Orca did not provide a profile path for Knowledge");
   }
-  const handle = (name, makeRequest) => {
+  const handle = (name, run) => {
     orca.panels.handle(name, (input, { signal }) => {
       const { botId, ...data } = input ?? {};
       if (!stores.has(botId)) {
         stores.set(botId, stock.createStockStore(profile, botId));
       }
-      return stores.get(botId).call(makeRequest(data, botId), signal);
+      return run(stores.get(botId), data, botId, signal);
     });
   };
-  handle("knowledge.binding", () => ({ operation: "binding" }));
-  handle("knowledge.configure", (input, botId) => ({
+  const call = (name, makeRequest) =>
+    handle(name, (store, data, botId, signal) => store.call(makeRequest(data, botId), signal));
+  call("knowledge.binding", () => ({ operation: "binding" }));
+  call("knowledge.configure", (input, botId) => ({
     operation: "configure",
     input: { ...input, botId: botId ?? stock.scope, writesEnabled: input.writesEnabled === true },
   }));
-  handle("knowledge.browse", (input) => ({
+  call("knowledge.browse", (input) => ({
     operation: "query",
     input: { ...input, operation: input.query ? "grep" : "records" },
   }));
-  handle("knowledge.preview", ({ id, expectedHash, offset }) => ({
+  call("knowledge.preview", ({ id, expectedHash, offset }) => ({
     operation: "query",
     input: { operation: "record", id, expectedHash, offset, maxChars: 3000 },
   }));
+  const files = (name, run) =>
+    handle(name, async (store, input, _botId, signal) => {
+      const currentFolder = async () => {
+        const binding = await store.call({ operation: "binding" }, signal);
+        if (
+          binding?.state !== "ready" ||
+          binding.vaultId !== input.vaultId ||
+          binding.revision !== input.revision
+        ) {
+          throw new Error("Knowledge folder changed; refresh and try again");
+        }
+        await engine.assertBrowseVault(binding.folder, binding.vaultId);
+        return binding;
+      };
+      const binding = await currentFolder();
+      const result = await run(binding.folder, input, signal, binding.browseOnly === true);
+      await currentFolder();
+      signal.throwIfAborted();
+      return result;
+    });
+  files("knowledge.files", engine.listFolderDocuments);
+  files("knowledge.filePreview", (folder, input, _signal, browseOnly) =>
+    engine.previewFolderDocument(folder, input.id, browseOnly),
+  );
 }
 
 export async function deactivate() {

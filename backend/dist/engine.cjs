@@ -1622,7 +1622,7 @@ var require_identity = __commonJS({
     var SEQ = /* @__PURE__ */ Symbol.for("yaml.seq");
     var NODE_TYPE = /* @__PURE__ */ Symbol.for("yaml.node.type");
     var isAlias = (node2) => !!node2 && typeof node2 === "object" && node2[NODE_TYPE] === ALIAS;
-    var isDocument = (node2) => !!node2 && typeof node2 === "object" && node2[NODE_TYPE] === DOC;
+    var isDocument2 = (node2) => !!node2 && typeof node2 === "object" && node2[NODE_TYPE] === DOC;
     var isMap = (node2) => !!node2 && typeof node2 === "object" && node2[NODE_TYPE] === MAP;
     var isPair = (node2) => !!node2 && typeof node2 === "object" && node2[NODE_TYPE] === PAIR;
     var isScalar = (node2) => !!node2 && typeof node2 === "object" && node2[NODE_TYPE] === SCALAR;
@@ -1658,7 +1658,7 @@ var require_identity = __commonJS({
     exports2.hasAnchor = hasAnchor;
     exports2.isAlias = isAlias;
     exports2.isCollection = isCollection;
-    exports2.isDocument = isDocument;
+    exports2.isDocument = isDocument2;
     exports2.isMap = isMap;
     exports2.isNode = isNode;
     exports2.isPair = isPair;
@@ -8944,6 +8944,9 @@ var require_dist = __commonJS({
 var knowledge_worker_service_exports = {};
 __export(knowledge_worker_service_exports, {
   KnowledgeWorkerService: () => KnowledgeWorkerService,
+  assertBrowseVault: () => assertBrowseVault,
+  listFolderDocuments: () => listFolderDocuments,
+  previewFolderDocument: () => previewFolderDocument,
   withFileTransactionLock: () => withFileTransactionLock
 });
 module.exports = __toCommonJS(knowledge_worker_service_exports);
@@ -40852,7 +40855,7 @@ var knowledgeAccessStampSchema = lazyZodSchema(
 );
 
 // backend/src/knowledge-worker-service.ts
-var import_node_path28 = require("node:path");
+var import_node_path29 = require("node:path");
 
 // orca/src/shared/knowledge/knowledge-binding.ts
 var knowledgeBindingSchema = lazyZodSchema(
@@ -41250,14 +41253,17 @@ var KnowledgeRegistry = class _KnowledgeRegistry {
     const row = this.db.prepare(
       "SELECT b.bot_id,b.vault_id,b.revision,b.writes_enabled,s.folder,s.state FROM bindings b JOIN stores s ON s.vault_id=b.vault_id WHERE b.bot_id=?"
     ).get(botId);
-    return row ? knowledgeBindingSchema.parse({
-      botId: row.bot_id,
-      vaultId: row.vault_id,
-      revision: row.revision,
-      writesEnabled: row.writes_enabled === 1,
-      folder: row.folder,
-      state: row.state
-    }) : null;
+    return row ? {
+      ...knowledgeBindingSchema.parse({
+        botId: row.bot_id,
+        vaultId: row.vault_id,
+        revision: row.revision,
+        writesEnabled: row.state !== "browse-only" && row.writes_enabled === 1,
+        folder: row.folder,
+        state: row.state === "browse-only" ? "ready" : row.state
+      }),
+      ...row.state === "browse-only" ? { browseOnly: true } : {}
+    } : null;
   }
   async configure(input2) {
     if (!(0, import_node_path27.isAbsolute)(input2.folder)) {
@@ -41279,7 +41285,23 @@ var KnowledgeRegistry = class _KnowledgeRegistry {
       }
     }
     const encoded = JSON.stringify({ ...input2, folder });
-    if (!this.db.prepare("SELECT vault_id FROM stores WHERE folder=?").get(folder)) {
+    let existing;
+    const registered = this.db.prepare("SELECT 1 FROM stores WHERE folder=?").get(folder);
+    if (!registered) {
+      try {
+        const raw = await readKnowledgeFile(folder, "vault.json", 64 * 1024);
+        existing = knowledgeManifestSchema.parse(
+          JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(raw))
+        );
+      } catch (error62) {
+        if (!isDefinitiveAbsence(error62)) {
+          throw new Error("Cannot read the existing Knowledge manifest; no vault files were changed", {
+            cause: error62
+          });
+        }
+      }
+    }
+    if (!existing && !registered) {
       for (const name2 of ["vault.json", "private", "conversations"]) {
         try {
           await (0, import_promises15.lstat)((0, import_node_path27.join)(folder, name2));
@@ -41305,11 +41327,20 @@ var KnowledgeRegistry = class _KnowledgeRegistry {
         if ((previous?.revision ?? null) !== input2.expectedRevision) {
           throw new Error("Knowledge configuration changed; refresh before saving");
         }
-        let store = this.db.prepare("SELECT vault_id FROM stores WHERE folder=?").get(folder);
+        let store = this.db.prepare("SELECT vault_id,state FROM stores WHERE folder=?").get(folder);
+        if ((existing || store?.state === "browse-only") && input2.writesEnabled) {
+          throw new Error(
+            "This vault is not registered for agent tools in this profile. Turn off agent saves to connect it for read-only browsing."
+          );
+        }
         if (!store) {
-          const vaultId = (0, import_node_crypto13.randomUUID)();
-          this.db.prepare("INSERT INTO stores VALUES (?,?,?,'provisioning')").run(vaultId, folder, (0, import_node_crypto13.randomUUID)());
-          store = { vault_id: vaultId };
+          const vaultId = existing?.vaultId ?? (0, import_node_crypto13.randomUUID)();
+          if (existing && this.db.prepare("SELECT 1 FROM stores WHERE vault_id=?").get(vaultId)) {
+            throw new Error("A different folder with this Knowledge vault identity is already registered in this scope");
+          }
+          const state2 = existing ? "browse-only" : "provisioning";
+          this.db.prepare("INSERT INTO stores VALUES (?,?,?,?)").run(vaultId, folder, existing?.publicationId ?? (0, import_node_crypto13.randomUUID)(), state2);
+          store = { vault_id: vaultId, state: state2 };
         }
         this.db.prepare(
           "INSERT INTO bindings VALUES (?,?,?,?) ON CONFLICT(bot_id) DO UPDATE SET vault_id=excluded.vault_id,revision=excluded.revision,writes_enabled=excluded.writes_enabled"
@@ -41339,7 +41370,7 @@ var KnowledgeRegistry = class _KnowledgeRegistry {
     if (!binding || binding.folder !== folder) {
       throw new Error("Knowledge configuration has since been replaced");
     }
-    return { binding, ...this.store(binding.vaultId) };
+    return { binding };
   }
   store(vaultId) {
     const row = this.db.prepare("SELECT publication_id FROM stores WHERE vault_id=?").get(vaultId);
@@ -41373,6 +41404,110 @@ var KnowledgeRegistry = class _KnowledgeRegistry {
     this.db.close();
   }
 };
+
+// backend/src/knowledge-folder-browser.ts
+var import_node_crypto14 = require("node:crypto");
+var import_promises16 = require("node:fs/promises");
+var import_node_path28 = require("node:path");
+var maxEntries = 1e4;
+var maxDepth = 8;
+var maxResults = 200;
+var maxPreviewBytes = 256 * 1024;
+function hiddenPartition(path, browseOnly) {
+  const [root, child] = path.toLowerCase().split("/", 2);
+  return root === "conversations" || root === "vault.json" || root === "private" && (!browseOnly || child === "artifacts");
+}
+var textFile = /\.(?:md|markdown|txt)$/i;
+function visibleName(name2) {
+  return Boolean(name2) && !name2.startsWith(".") && !/[. ]$|[\\:\x00-\x1f\x7f]/.test(name2);
+}
+function isDocument(path, browseOnly) {
+  if (typeof path !== "string" || path.length > 512 || !textFile.test(path)) {
+    return false;
+  }
+  const parts = path.split("/");
+  return parts.length <= maxDepth + 1 && parts.every(visibleName) && !hiddenPartition(path, browseOnly);
+}
+async function assertBrowseVault(root, vaultId) {
+  const manifest = JSON.parse(
+    (await readKnowledgeFile(root, "vault.json", 64 * 1024)).toString("utf8")
+  );
+  if (manifest?.vaultId !== vaultId) {
+    throw new Error("Knowledge folder identity has changed; refresh and try again");
+  }
+}
+async function listFolderDocuments(root, input2, signal, browseOnly = false) {
+  if (!Number.isSafeInteger(input2.offset) || input2.offset < 0) {
+    throw new Error("Invalid Knowledge file offset");
+  }
+  const paths = [];
+  const term = input2.query?.trim().toLowerCase();
+  let visited = 0;
+  let complete = true;
+  const walk = async (prefix, depth2) => {
+    const directory2 = (0, import_node_path28.dirname)(await checkedKnowledgePath(root, `${prefix}_`));
+    const before = await (0, import_promises16.lstat)(directory2, { bigint: true });
+    for await (const entry of await (0, import_promises16.opendir)(directory2)) {
+      signal.throwIfAborted();
+      if (++visited > maxEntries) {
+        complete = false;
+        break;
+      }
+      const path = prefix + entry.name;
+      if (!visibleName(entry.name) || hiddenPartition(path, browseOnly)) {
+        continue;
+      }
+      if (entry.isDirectory() && depth2 < maxDepth) {
+        await walk(`${path}/`, depth2 + 1);
+        if (visited > maxEntries) {
+          break;
+        }
+      } else if (entry.isDirectory()) {
+        complete = false;
+      } else if (entry.isFile() && isDocument(path, browseOnly) && (!term || path.toLowerCase().includes(term))) {
+        paths.push(path);
+      }
+    }
+    const after = await (0, import_promises16.lstat)((0, import_node_path28.dirname)(await checkedKnowledgePath(root, `${prefix}_`)), {
+      bigint: true
+    });
+    if (before.dev !== after.dev || before.ino !== after.ino) {
+      throw new Error("Knowledge directory changed during browse; refresh and try again");
+    }
+  };
+  await walk("", 0);
+  paths.sort();
+  if (paths.length > maxResults) {
+    paths.length = maxResults;
+    complete = false;
+  }
+  const hash3 = (0, import_node_crypto14.createHash)("sha256").update(JSON.stringify(paths)).digest("hex");
+  if (input2.snapshot && input2.snapshot !== hash3) {
+    throw new Error("Knowledge catalog snapshot changed; restart paging");
+  }
+  const page = paths.slice(input2.offset, input2.offset + 50);
+  const end = input2.offset + page.length;
+  return {
+    records: page.map((path) => ({ id: path, hash: "", path, title: "" })),
+    nextOffset: end < paths.length ? end : null,
+    snapshot: hash3,
+    total: paths.length,
+    coverage: { complete }
+  };
+}
+async function previewFolderDocument(root, path, browseOnly = false) {
+  if (!isDocument(path, browseOnly)) {
+    throw new Error("Only visible Markdown and text files can be previewed");
+  }
+  const bytes = await readKnowledgeFile(root, path, maxPreviewBytes);
+  const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  if (text.includes("\0")) {
+    throw new Error("The file is not plain text");
+  }
+  const cutoff = /[\uD800-\uDBFF]/.test(text[15999] ?? "") ? 15999 : 16e3;
+  const body = text.slice(0, cutoff);
+  return { record: { body }, nextOffset: null, truncated: body.length < text.length };
+}
 
 // backend/src/knowledge-worker-service.ts
 function assertAuthority(authority) {
@@ -41428,12 +41563,16 @@ var KnowledgeWorkerService = class {
       assertAuthority(authority);
       registry3.assertCurrent();
       const configured = await registry3.configure(input2);
-      const key2 = (0, import_node_path28.join)(request.registryDirectory, configured.binding.vaultId);
+      if (configured.binding.browseOnly) {
+        return configured.binding;
+      }
+      const { manifest, statePath } = registry3.store(configured.binding.vaultId);
+      const key2 = (0, import_node_path29.join)(request.registryDirectory, configured.binding.vaultId);
       if (!this.stores.has(key2)) {
         const location = await openKnowledgeStoreLocation(
           configured.binding,
-          configured.manifest,
-          configured.statePath
+          manifest,
+          statePath
         );
         this.stores.set(key2, new KnowledgeStore(configured.binding.folder, location));
       }
@@ -41449,6 +41588,11 @@ var KnowledgeWorkerService = class {
     }
     if (!registry2 || !binding || binding.state !== "ready") {
       throw new Error("No ready Knowledge folder is configured for this bot");
+    }
+    if (binding.browseOnly) {
+      throw new Error(
+        "This existing Knowledge vault is connected for browsing only; agent tools require its original registry and journal"
+      );
     }
     const expected = authority.expectedBinding;
     const assertCurrent = () => {
@@ -41473,7 +41617,7 @@ var KnowledgeWorkerService = class {
       throw new Error("Knowledge file attachment access changed during the source read");
     }
     const access2 = {
-      agentId: botId,
+      agentId: audience.kind === "owner-private" ? request.writerBotId ?? botId : botId,
       ...memoryFlush ? { memoryFlush } : {},
       scope: audience.kind === "conversation" && !grant ? { visibility: "conversation", sessionId: audience.sessionId } : { visibility: "private" },
       writesEnabled: authority.writesEnabled && binding.writesEnabled && audience.kind !== "operator" && grant !== "read",
@@ -41484,7 +41628,7 @@ var KnowledgeWorkerService = class {
         }
       }
     };
-    const key = (0, import_node_path28.join)(request.registryDirectory, binding.vaultId);
+    const key = (0, import_node_path29.join)(request.registryDirectory, binding.vaultId);
     let store = this.stores.get(key);
     if (!store) {
       const { manifest, statePath } = registry2.store(binding.vaultId);
@@ -41542,5 +41686,8 @@ var KnowledgeWorkerService = class {
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
   KnowledgeWorkerService,
+  assertBrowseVault,
+  listFolderDocuments,
+  previewFolderDocument,
   withFileTransactionLock
 });

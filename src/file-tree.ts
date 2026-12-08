@@ -8,7 +8,7 @@ export function knowledgeFileTree(files: FileRow[]): TreeItem[] {
     const parts = file.path.split('/')
     const name = parts.pop() ?? file.path
     const label =
-      file.title.trim().replace(/\s+/g, ' ') || name.replace(/\.md$/i, '').replace(/[-_]/g, ' ')
+      file.title.trim().replace(/\s+/g, ' ') || name
     let children = root
     let path = ''
     for (const part of parts) {

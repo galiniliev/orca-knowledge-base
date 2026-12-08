@@ -1,0 +1,73 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import stock from "../stock-store.cjs";
+import activate, { deactivate } from "../worker.mjs";
+
+const fixture = await realpath(await mkdtemp(join(tmpdir(), "orca-kb-existing-")));
+const profile = join(fixture, "profile");
+const folder = join(fixture, "vault");
+const vaultId = randomUUID();
+const manifest = JSON.stringify({
+  format: "knowledge-vault-v2",
+  vaultId,
+  generation: 899,
+  publicationId: randomUUID(),
+});
+const managed = "A previously published page.";
+const handlers = new Map();
+const signal = new AbortController().signal;
+const request = (name, input) => handlers.get(`knowledge.${name}`)(input, { signal });
+const store = stock.createStockStore(profile);
+try {
+  process.env.ORCA_USER_DATA_PATH = profile;
+  await mkdir(join(folder, "private", "artifacts"), { recursive: true });
+  await mkdir(join(folder, "conversations", "hidden"), { recursive: true });
+  await writeFile(join(folder, "vault.json"), manifest);
+  await writeFile(join(folder, "private", "page.md"), managed);
+  await writeFile(join(folder, "private", "artifacts", "source.md"), "Not in the file list");
+  await writeFile(join(folder, "conversations", "hidden", "page.md"), "Not in this scope");
+  activate({ panels: { handle: (name, handler) => handlers.set(name, handler) } });
+  const input = { folder, create: false, expectedRevision: null };
+  await assert.rejects(
+    request("configure", { ...input, requestId: randomUUID(), writesEnabled: true }),
+    /Turn off agent saves/,
+  );
+  assert.equal(await request("binding", null), null);
+  const bound = await request("configure", {
+    ...input,
+    requestId: randomUUID(),
+    writesEnabled: false,
+  });
+  assert.equal(bound.vaultId, vaultId);
+  assert.equal(bound.browseOnly, true);
+  assert.equal(bound.writesEnabled, false);
+  const stamp = { vaultId, revision: bound.revision };
+  await deactivate();
+  activate({ panels: { handle: (name, handler) => handlers.set(name, handler) } });
+  const listed = await request("files", { ...stamp, offset: 0 });
+  assert.deepEqual(
+    listed.records.map(({ path }) => path),
+    ["private/page.md"],
+  );
+  assert.equal(
+    (await request("filePreview", { ...stamp, id: "private/page.md" })).record.body,
+    managed,
+  );
+  await assert.rejects(request("filePreview", { ...stamp, id: "conversations/hidden/page.md" }));
+  await assert.rejects(request("filePreview", { ...stamp, id: "private/artifacts/source.md" }));
+  await assert.rejects(store.query({ operation: "records" }), /browsing only/);
+  await assert.rejects(store.savePage({}), /writes are disabled/);
+  assert.equal(await readFile(join(folder, "vault.json"), "utf8"), manifest);
+  assert.equal(await readFile(join(folder, "private", "page.md"), "utf8"), managed);
+  assert(!(await readdir(join(profile, "plugin-knowledge"))).includes("stores"));
+  console.log(
+    "Existing vault: read-only connection persisted; vault content and journal untouched.",
+  );
+} finally {
+  await store.close();
+  await deactivate();
+  await rm(fixture, { recursive: true, force: true });
+}

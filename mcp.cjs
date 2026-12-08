@@ -36658,10 +36658,13 @@ var import_node_path = require("node:path");
 var { createStockStore } = require("./stock-store.cjs");
 async function main() {
   const [profile, flag, botId, ...rest] = process.argv.slice(2);
-  if (!profile || !(0, import_node_path.isAbsolute)(profile) || rest.length || flag !== void 0 && (flag !== "--bot" || !botId)) {
-    throw new Error("Usage: node mcp.cjs /absolute/path/to/orca-profile [--bot <bot-id>]");
+  const shared = rest.length === 1 && rest[0] === "--shared";
+  if (!profile || !(0, import_node_path.isAbsolute)(profile) || rest.length > 0 && !shared || flag !== void 0 && (flag !== "--bot" || !botId)) {
+    throw new Error(
+      "Usage: node mcp.cjs /absolute/path/to/orca-profile [--bot <bot-id> [--shared]]"
+    );
   }
-  const store = createStockStore(profile, botId);
+  const store = createStockStore(profile, botId, { shared });
   const server = new McpServer(
     { name: "orca-knowledge", version: "0.1.0" },
     {

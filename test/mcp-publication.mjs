@@ -22,13 +22,18 @@ const botStore = createStockStore(root, botId);
 const otherBotStore = createStockStore(root, otherBotId);
 const folder = join(root, "vault");
 const clients = [];
-const open = async (botId) => {
+const open = async (botId, shared = false) => {
   const client = new Client({ name: "seeded-check", version: "1.0.0" });
   clients.push(client);
   await client.connect(
     new StdioClientTransport({
       command: process.execPath,
-      args: [join(plugin, "mcp.cjs"), root, ...(botId ? ["--bot", botId] : [])],
+      args: [
+        join(plugin, "mcp.cjs"),
+        root,
+        ...(botId ? ["--bot", botId] : []),
+        ...(shared ? ["--shared"] : []),
+      ],
     }),
   );
   return client;
@@ -55,8 +60,9 @@ const result = (response) => {
 const git = (...args) => execFileSync("git", ["-C", folder, ...args], { encoding: "utf8" }).trim();
 try {
   const binding = await configure(folder, null, false);
-  const a = await open(),
-    b = await open();
+  const a = await open(botId, true),
+    b = await open(otherBotId, true);
+  const retry = await open(botId, true);
   assert((await a.listTools()).tools.some((t) => t.name === "knowledge_save_page"));
   const note = {
     requestId: randomUUID(),
@@ -65,11 +71,16 @@ try {
   };
   assert.match((await save(a, note)).content[0].text, /writes are disabled/);
   const enabled = await configure(folder, binding.revision, true);
-  const [first, second] = await Promise.all([save(a, note), save(b, note)]);
+  const [first, second] = await Promise.all([save(a, note), save(retry, note)]);
   const receipt = result(first);
   assert.deepEqual(result(second), receipt);
   assert.equal(receipt.git.state, "committed");
   assert.equal(git("rev-list", "--count", "HEAD"), "1");
+  assert.match(
+    git("show", "HEAD:private/projects/community-garden.md"),
+    new RegExp(`writtenByAgentId: ${botId}`),
+  );
+  assert.match((await save(b, note)).content[0].text, /different input or authority/);
   const page = receipt.items[0];
   const shown = result(await read(b, page.id)).record;
   assert.equal(shown.body.trim(), note.body);
@@ -81,10 +92,15 @@ try {
     title: note.title,
     body: "Water weekly in spring.",
   };
-  const revised = result(await save(a, revision));
+  const revised = result(await save(b, revision));
   assert.equal(revised.items[0].revision, 2);
   assert.equal(git("rev-list", "--count", "HEAD"), "2");
   assert.match(git("show", `HEAD~1:private/projects/community-garden.md`), /Use drip irrigation/);
+  assert.match(
+    git("show", "HEAD:private/projects/community-garden.md"),
+    new RegExp(`writtenByAgentId: ${otherBotId}`),
+  );
+  assert.equal(result(await read(a, page.id)).record.body.trim(), revision.body);
   assert.match(
     (await save(b, { ...revision, requestId: randomUUID() })).content[0].text,
     /Stale Knowledge page/,
@@ -100,8 +116,8 @@ try {
   const botFolder = join(root, "bot-vault");
   await configureStore(botStore, botId, botFolder, null, true);
   await assert.rejects(
-    configureStore(otherBotStore, otherBotId, botFolder, null, false),
-    /unregistered storage/,
+    configureStore(otherBotStore, otherBotId, botFolder, null, true),
+    /Turn off agent saves/,
   );
   await configureStore(otherBotStore, otherBotId, join(root, "other-bot-vault"), null, false);
   const botClient = await open(botId);
@@ -122,7 +138,7 @@ try {
   assert.match(invalidOverride.content[0].text, /unrecognized key|invalid arguments/i);
 
   console.log(
-    "MCP save: opt-in, concurrent replay, Git history, edited revision, stale fence, revocation, binding switch, and bot separation all passed",
+    "MCP save: opt-in, concurrent replay, Git history, edited revision, stale fence, revocation, binding switch, shared bot attribution, and dedicated bot separation all passed",
   );
 } finally {
   await Promise.all(clients.map((client) => client.close()));

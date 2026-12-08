@@ -1,7 +1,15 @@
 import { atom, plugin, read, set } from "orca";
 
-type Binding = { folder: string; state: string; revision: number; writesEnabled: boolean };
+type Binding = {
+  vaultId: string;
+  folder: string;
+  state: string;
+  revision: number;
+  writesEnabled: boolean;
+  browseOnly?: true;
+};
 type Scope = { botId?: string };
+type BindingStamp = Pick<Binding, "vaultId" | "revision">;
 type BrowseInput = Scope & { query?: string; limit: number; offset: number; snapshot?: string };
 
 declare module "orca" {
@@ -17,6 +25,8 @@ declare module "orca" {
       };
       output: Binding;
     };
+    "knowledge.files": { input: BrowseInput & BindingStamp; output: unknown };
+    "knowledge.filePreview": { input: Scope & BindingStamp & { id: string }; output: unknown };
     "knowledge.browse": { input: BrowseInput; output: unknown };
     "knowledge.preview": {
       input: Scope & { id: string; expectedHash: string; offset: number };
@@ -57,15 +67,27 @@ export const create = atom(false);
 export const writesEnabled = atom(false);
 export const query = atom("");
 export const section = atom("section", "browse", { persist: "workspace" });
+export function changeSection(value: string): void {
+  if (value === read(section)) {
+    return;
+  }
+  set(section, value);
+  if (value !== "configure") {
+    void refresh();
+  }
+}
 export const error = atom<string | null>(null);
 export const notice = atom<string | null>(null);
 export const incomplete = atom(false);
 export const busy = atom(false);
 export const files = atom<FileRow[]>([]);
 export const selectedFile = atom("");
-export const preview = atom<{ title: string; body: string; nextOffset: number | null } | null>(
-  null,
-);
+export const preview = atom<{
+  title: string;
+  body: string;
+  nextOffset: number | null;
+  truncated: boolean;
+} | null>(null);
 let previewSequence = 0;
 export const expandedFolders = atom<string[]>([]);
 export const nextOffset = atom<number | null>(null);
@@ -133,7 +155,7 @@ export async function refresh(): Promise<void> {
     set(snapshot, null);
     set(nextOffset, null);
     set(total, 0);
-    if (result?.state === "ready") {
+    if (result?.state === "ready" && read(section) !== "configure") {
       await browse(false, current);
     }
   } catch (reason) {
@@ -176,6 +198,7 @@ export async function connect(): Promise<void> {
       pendingConfiguration = null;
     }
     if (generation === sequence) {
+      set(section, "browse");
       await refresh();
     }
   } catch (reason) {
@@ -190,7 +213,8 @@ export async function connect(): Promise<void> {
 }
 
 export async function browse(append = false, current = sequence): Promise<void> {
-  if (read(binding)?.state !== "ready") {
+  const selected = read(binding);
+  if (selected?.state !== "ready" || (selected.browseOnly && read(section) === "records")) {
     return;
   }
   const request = ++requestSequence;
@@ -200,14 +224,23 @@ export async function browse(append = false, current = sequence): Promise<void> 
     const term = read(query).trim();
     let replace = !append || term !== listedQuery;
     let updated = false;
-    const load = (offset: number, observedSnapshot?: string) =>
-      plugin.request("knowledge.browse", {
+    const records = read(section) === "records";
+    const load = (offset: number, observedSnapshot?: string) => {
+      const data = {
         ...scope(),
         ...(term ? { query: term } : {}),
         limit: 50,
         offset,
         ...(observedSnapshot ? { snapshot: observedSnapshot } : {}),
-      });
+      };
+      return records
+        ? plugin.request("knowledge.browse", data)
+        : plugin.request("knowledge.files", {
+            ...data,
+            vaultId: selected.vaultId,
+            revision: selected.revision,
+          });
+    };
     let response: unknown;
     try {
       response = await load(
@@ -259,7 +292,7 @@ export async function browse(append = false, current = sequence): Promise<void> 
     set(nextOffset, result.nextOffset === null ? null : number(result.nextOffset));
     set(snapshot, text(result.snapshot));
     set(total, number(result.total));
-    if (replace && !rows.some((item) => item.id === read(selectedFile))) {
+    if (replace) {
       set(selectedFile, "");
       set(preview, null);
       ++previewSequence;
@@ -278,7 +311,8 @@ export async function browse(append = false, current = sequence): Promise<void> 
 
 export async function selectFile(key: string, append = false): Promise<void> {
   const item = read(files).find((file) => file.id === key);
-  if (!item) {
+  const selected = read(binding);
+  if (!item || !selected) {
     return;
   }
   const offset = append ? read(preview)?.nextOffset : 0;
@@ -293,20 +327,28 @@ export async function selectFile(key: string, append = false): Promise<void> {
   set(error, null);
   try {
     const result = object(
-      await plugin.request("knowledge.preview", {
-        ...scope(),
-        id: item.id,
-        expectedHash: item.hash,
-        offset,
-      }),
+      read(section) === "records"
+        ? await plugin.request("knowledge.preview", {
+            ...scope(),
+            id: item.id,
+            expectedHash: item.hash,
+            offset,
+          })
+        : await plugin.request("knowledge.filePreview", {
+            ...scope(),
+            id: item.id,
+            vaultId: selected.vaultId,
+            revision: selected.revision,
+          }),
     );
     if (request !== previewSequence) {
       return;
     }
     set(preview, {
-      title: item.title,
+      title: item.title || item.path,
       body: (append ? (read(preview)?.body ?? "") : "") + text(object(result.record).body),
       nextOffset: result.nextOffset === null ? null : number(result.nextOffset),
+      truncated: result.truncated === true,
     });
   } catch (reason) {
     if (request === previewSequence) {

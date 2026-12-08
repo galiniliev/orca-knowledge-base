@@ -40,7 +40,7 @@ export class KnowledgeWorkerService {
     return registry
   }
 
-  async handle(request: KnowledgeWorkerRequest): Promise<unknown> {
+  async handle(request: KnowledgeWorkerRequest & { writerBotId?: string }): Promise<unknown> {
     const { authority } = request
     assertAuthority(authority)
     const memoryFlush = authority.memoryFlush
@@ -88,12 +88,16 @@ export class KnowledgeWorkerService {
       assertAuthority(authority)
       registry.assertCurrent()
       const configured = await registry.configure(input)
+      if (configured.binding.browseOnly) {
+        return configured.binding
+      }
+      const { manifest, statePath } = registry.store(configured.binding.vaultId)
       const key = join(request.registryDirectory, configured.binding.vaultId)
       if (!this.stores.has(key)) {
         const location = await openKnowledgeStoreLocation(
           configured.binding,
-          configured.manifest,
-          configured.statePath
+          manifest,
+          statePath
         )
         this.stores.set(key, new KnowledgeStore(configured.binding.folder, location))
       }
@@ -109,6 +113,11 @@ export class KnowledgeWorkerService {
     }
     if (!registry || !binding || binding.state !== 'ready') {
       throw new Error('No ready Knowledge folder is configured for this bot')
+    }
+    if (binding.browseOnly) {
+      throw new Error(
+        'This existing Knowledge vault is connected for browsing only; agent tools require its original registry and journal'
+      )
     }
     const expected = authority.expectedBinding
     const assertCurrent = () => {
@@ -147,7 +156,7 @@ export class KnowledgeWorkerService {
       throw new Error('Knowledge file attachment access changed during the source read')
     }
     const access: KnowledgeStoreAccess = {
-      agentId: botId,
+      agentId: audience.kind === 'owner-private' ? (request.writerBotId ?? botId) : botId,
       ...(memoryFlush ? { memoryFlush } : {}),
       scope:
         audience.kind === 'conversation' && !grant
@@ -249,3 +258,9 @@ export class KnowledgeWorkerService {
 }
 
 export { withFileTransactionLock } from 'orca-build:src/main/filesystem/file-transaction-lock'
+
+export {
+  assertBrowseVault,
+  listFolderDocuments,
+  previewFolderDocument
+} from './knowledge-folder-browser'

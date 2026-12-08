@@ -16,7 +16,13 @@ import {
   type KnowledgeBinding,
   type KnowledgeConfigureInput
 } from 'orca-build:src/shared/knowledge/knowledge-binding'
-import type { KnowledgeManifest } from 'orca-build:src/shared/knowledge/knowledge-publication'
+import {
+  knowledgeManifestSchema,
+  type KnowledgeManifest
+} from 'orca-build:src/shared/knowledge/knowledge-publication'
+import { readKnowledgeFile } from './knowledge-files'
+
+type StockBinding = KnowledgeBinding & { browseOnly?: true }
 
 const SCHEMA = `
 CREATE TABLE registry_identity (id TEXT NOT NULL, version INTEGER NOT NULL);
@@ -136,27 +142,30 @@ export class KnowledgeRegistry {
     }
   }
 
-  binding(botId: string): KnowledgeBinding | null {
+  binding(botId: string): StockBinding | null {
     const row = this.db
       .prepare(
         'SELECT b.bot_id,b.vault_id,b.revision,b.writes_enabled,s.folder,s.state FROM bindings b JOIN stores s ON s.vault_id=b.vault_id WHERE b.bot_id=?'
       )
       .get(botId)
     return row
-      ? knowledgeBindingSchema.parse({
-          botId: row.bot_id,
-          vaultId: row.vault_id,
-          revision: row.revision,
-          writesEnabled: row.writes_enabled === 1,
-          folder: row.folder,
-          state: row.state
-        })
+      ? {
+          ...knowledgeBindingSchema.parse({
+            botId: row.bot_id,
+            vaultId: row.vault_id,
+            revision: row.revision,
+            writesEnabled: row.state !== 'browse-only' && row.writes_enabled === 1,
+            folder: row.folder,
+            state: row.state === 'browse-only' ? 'ready' : row.state
+          }),
+          ...(row.state === 'browse-only' ? { browseOnly: true as const } : {})
+        }
       : null
   }
 
   async configure(
     input: KnowledgeConfigureInput
-  ): Promise<{ binding: KnowledgeBinding; manifest: KnowledgeManifest; statePath: string }> {
+  ): Promise<{ binding: StockBinding }> {
     if (!isAbsolute(input.folder)) {
       throw new Error('Choose an absolute Knowledge folder on this computer')
     }
@@ -176,7 +185,23 @@ export class KnowledgeRegistry {
       }
     }
     const encoded = JSON.stringify({ ...input, folder })
-    if (!this.db.prepare('SELECT vault_id FROM stores WHERE folder=?').get(folder)) {
+    let existing: KnowledgeManifest | undefined
+    const registered = this.db.prepare('SELECT 1 FROM stores WHERE folder=?').get(folder)
+    if (!registered) {
+      try {
+        const raw = await readKnowledgeFile(folder, 'vault.json', 64 * 1024)
+        existing = knowledgeManifestSchema.parse(
+          JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(raw))
+        )
+      } catch (error) {
+        if (!isDefinitiveAbsence(error)) {
+          throw new Error('Cannot read the existing Knowledge manifest; no vault files were changed', {
+            cause: error
+          })
+        }
+      }
+    }
+    if (!existing && !registered) {
       for (const name of ['vault.json', 'private', 'conversations']) {
         try {
           await lstat(join(folder, name))
@@ -204,13 +229,21 @@ export class KnowledgeRegistry {
         if ((previous?.revision ?? null) !== input.expectedRevision) {
           throw new Error('Knowledge configuration changed; refresh before saving')
         }
-        let store = this.db.prepare('SELECT vault_id FROM stores WHERE folder=?').get(folder)
+        let store = this.db.prepare('SELECT vault_id,state FROM stores WHERE folder=?').get(folder)
+        if ((existing || store?.state === 'browse-only') && input.writesEnabled) {
+          throw new Error(
+            'This vault is not registered for agent tools in this profile. Turn off agent saves to connect it for read-only browsing.'
+          )
+        }
         if (!store) {
-          const vaultId = randomUUID()
-          this.db
-            .prepare("INSERT INTO stores VALUES (?,?,?,'provisioning')")
-            .run(vaultId, folder, randomUUID())
-          store = { vault_id: vaultId }
+          const vaultId = existing?.vaultId ?? randomUUID()
+          if (existing && this.db.prepare('SELECT 1 FROM stores WHERE vault_id=?').get(vaultId)) {
+            throw new Error('A different folder with this Knowledge vault identity is already registered in this scope')
+          }
+          const state = existing ? 'browse-only' : 'provisioning'
+          this.db.prepare('INSERT INTO stores VALUES (?,?,?,?)')
+            .run(vaultId, folder, existing?.publicationId ?? randomUUID(), state)
+          store = { vault_id: vaultId, state }
         }
         this.db
           .prepare(
@@ -244,7 +277,7 @@ export class KnowledgeRegistry {
     if (!binding || binding.folder !== folder) {
       throw new Error('Knowledge configuration has since been replaced')
     }
-    return { binding, ...this.store(binding.vaultId) }
+    return { binding }
   }
 
   store(vaultId: string): { manifest: KnowledgeManifest; statePath: string } {

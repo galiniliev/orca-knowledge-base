@@ -2,6 +2,7 @@ import { knowledgeFileTree } from "./file-tree";
 import {
   Button,
   Callout,
+  CodeView,
   EmptyState,
   Heading,
   IconButton,
@@ -24,6 +25,7 @@ import {
   browse,
   busy,
   connect,
+  changeSection,
   binding,
   create,
   error,
@@ -56,7 +58,7 @@ function Configure() {
         label="Bot ID (optional)"
         value={read(botDraft)}
         onChange={(value) => set(botDraft, value)}
-        placeholder="Leave blank for the profile folder"
+        placeholder="Leave blank for shared Knowledge"
         disabled={read(busy)}
       />
       <Button
@@ -67,7 +69,7 @@ function Configure() {
         Select Knowledge folder scope
       </Button>
       <Heading level={3}>
-        {read(botScope) ? "Bot Knowledge folder" : "Profile Knowledge folder"}
+        {read(botScope) ? "Bot Knowledge folder" : "Shared Knowledge folder"}
       </Heading>
       <Text>
         Choose an absolute folder on the computer running this plugin. Knowledge files stay there;
@@ -90,7 +92,7 @@ function Configure() {
         label="Allow connected agents to save pages"
         checked={read(writesEnabled)}
         onChange={(value) => set(writesEnabled, value)}
-        disabled={read(busy)}
+        disabled={read(busy) || Boolean(selected?.browseOnly && read(folder) === selected.folder)}
       />
       <Button
         onPress={() => void connect()}
@@ -109,17 +111,22 @@ function Configure() {
   );
 }
 
-function Browse() {
+function Browse({ records = false }: { records?: boolean }) {
+  const itemType = records ? "records" : "files";
+  const searchLabel = records ? "Search records" : "Filter files by name";
   const selected = read(binding);
+  if (!selected && read(busy)) {
+    return <Text muted>Loading Knowledge…</Text>;
+  }
   if (!selected) {
     return (
       <Stack gap="md">
         <EmptyState
           icon="book"
           title="No knowledge folder connected"
-          description="Connect a folder to browse its evidence-backed records."
+          description="Connect a folder to browse its Markdown and text files."
         />
-        <Button onPress={() => set(section, "configure")}>Connect knowledge folder</Button>
+        <Button onPress={() => changeSection("configure")}>Connect knowledge folder</Button>
       </Stack>
     );
   }
@@ -132,20 +139,37 @@ function Browse() {
       />
     );
   }
+  if (records && selected.browseOnly) {
+    return (
+      <EmptyState
+        icon="book"
+        title="This vault is connected for browsing only"
+        description="Use Browse to read its Markdown files. Validated records and agent tools require the original registry and journal."
+      />
+    );
+  }
   return (
     <Stack gap="md">
+      <Text muted size="xs">
+        {selected.folder}
+      </Text>
+      {selected.browseOnly ? (
+        <Text muted size="xs">
+          Existing vault · agent tools off
+        </Text>
+      ) : null}
       <Row gap="xs">
         <Input
-          label="Search knowledge"
+          label={searchLabel}
           labelHidden
-          placeholder="Search knowledge"
+          placeholder={searchLabel}
           value={read(query)}
           onChange={(value) => set(query, value)}
           onSubmit={() => void browse()}
         />
         <IconButton
           icon="search"
-          label="Search knowledge"
+          label={searchLabel}
           onPress={() => void browse()}
           disabled={read(busy)}
         />
@@ -156,19 +180,24 @@ function Browse() {
         </Text>
       ) : null}
       {read(incomplete) ? (
-        <Callout tone="warning" title="Some records need attention" icon="warning">
+        <Callout
+          tone="warning"
+          title={records ? "Some records need attention" : "Folder listing is partial"}
+          icon="warning"
+        >
           <Text>
-            Some files are invalid or withheld. Review the folder’s validation issues before relying
-            on a search miss.
+            {records
+              ? "Some files are invalid or withheld. Review the folder’s validation issues before relying on a search miss."
+              : "This view is limited to 200 matches and skips very deep folders. Filter by name to narrow the list."}
           </Text>
         </Callout>
       ) : null}
       <Text muted size="xs">
-        {read(files).length} of {read(total)} records · read-only
+        {read(files).length} of {read(total)} {itemType} · read-only
       </Text>
       {read(files).length ? (
         <Tree
-          label="Knowledge files"
+          label={records ? "Knowledge records" : "Knowledge files"}
           items={knowledgeFileTree(read(files))}
           selected={read(selectedFile)}
           expanded={read(expandedFolders)}
@@ -176,11 +205,23 @@ function Browse() {
           onSelect={({ key }) => void selectFile(key)}
           onAction={({ key }) => void selectFile(key)}
         />
+      ) : read(busy) ? (
+        <Text muted>Loading {itemType}…</Text>
       ) : (
         <EmptyState
           icon="book"
-          title={read(query).trim() ? "No matching records" : "No current records yet"}
-          description="Records in the connected folder appear here."
+          title={
+            read(query).trim()
+              ? `No matching ${itemType}`
+              : records
+                ? "No saved records yet"
+                : "No Markdown or text files"
+          }
+          description={
+            records
+              ? "Pages saved through Knowledge appear here."
+              : "Browse shows .md, .markdown, and .txt files. Pages saved through Knowledge are under Records."
+          }
         />
       )}
       {read(nextOffset) !== null ? (
@@ -201,7 +242,16 @@ function Preview() {
   return (
     <Stack gap="sm">
       <Heading level={3}>{current.title}</Heading>
-      <Markdown content={current.body} />
+      {read(section) === "browse" && /\.txt$/i.test(current.title) ? (
+        <CodeView code={current.body} />
+      ) : (
+        <Markdown content={current.body} />
+      )}
+      {current.truncated ? (
+        <Text muted size="xs">
+          Showing the beginning of this file.
+        </Text>
+      ) : null}
       {current.nextOffset !== null ? (
         <Button variant="outline" onPress={() => void selectFile(read(selectedFile), true)}>
           Load more of this record
@@ -236,14 +286,17 @@ export default function Panel() {
         <Text muted size="xs">
           Bot: {read(botScope)}
         </Text>
-      ) : null}
-      <Tabs
-        label="Knowledge sections"
-        value={read(section)}
-        onChange={(value) => set(section, value)}
-      >
+      ) : (
+        <Text muted size="xs">
+          Shared Knowledge
+        </Text>
+      )}
+      <Tabs label="Knowledge sections" value={read(section)} onChange={changeSection}>
         <Tab value="browse" label="Browse" icon="folder">
-          <Browse />
+          {read(section) === "browse" ? <Browse /> : null}
+        </Tab>
+        <Tab value="records" label="Records" icon="book">
+          {read(section) === "records" ? <Browse records /> : null}
         </Tab>
         <Tab value="configure" label="Configure" icon="settings">
           <Configure />

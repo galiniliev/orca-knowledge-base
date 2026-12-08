@@ -3,17 +3,18 @@ const { KnowledgeWorkerService, withFileTransactionLock } = require("./backend/d
 
 const scope = "plugin-knowledge";
 
-function createStockStore(profile, botId) {
+function createStockStore(profile, botId, { shared = false } = {}) {
   if (
     botId !== undefined &&
     (typeof botId !== "string" || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(botId))
   ) {
     throw new Error("Use the exact bot ID from Orca, not its display name");
   }
-  const agentId = botId ?? scope;
+  const bindingId = shared ? scope : (botId ?? scope);
   const service = new KnowledgeWorkerService();
   const pluginDirectory = join(profile, "plugin-knowledge");
-  const registryDirectory = botId ? join(pluginDirectory, "bots", botId) : pluginDirectory;
+  const registryDirectory =
+    botId && !shared ? join(pluginDirectory, "bots", botId) : pluginDirectory;
   let lane = Promise.resolve();
   let nextId = 0;
   let agentVault;
@@ -29,10 +30,11 @@ function createStockStore(profile, botId) {
           ...request,
           id: nextId++,
           registryDirectory,
+          ...(shared && write ? { writerBotId: botId } : {}),
           authority: {
             audience: write
-              ? { kind: "owner-private", botId: agentId, sessionId: "local-mcp" }
-              : { kind: "operator", botId: agentId },
+              ? { kind: "owner-private", botId: bindingId, sessionId: "local-mcp" }
+              : { kind: "operator", botId: bindingId },
             writesEnabled: write,
             expectedBinding,
             revocation,

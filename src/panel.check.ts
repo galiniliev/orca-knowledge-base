@@ -46,6 +46,20 @@ const records = {
 export default defineCheck({
   "folder not configured": { requests: { "knowledge.binding": null } },
   "configured folder": {
+    requests: {
+      "knowledge.binding": binding,
+      "knowledge.files": {
+        ...records,
+        records: [
+          { id: "README.md", path: "README.md", hash: "", title: "" },
+          { id: "guides/setup.md", path: "guides/setup.md", hash: "", title: "" },
+        ],
+        total: 2,
+      },
+    },
+  },
+  "saved records": {
+    persisted: { plugin: {}, workspace: { section: "records" } },
     requests: { "knowledge.binding": binding, "knowledge.browse": records },
   },
   "configure folder": {
