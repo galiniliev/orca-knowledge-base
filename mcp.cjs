@@ -37384,6 +37384,11 @@ async function main() {
     "knowledge_evidence",
     "Read a verified passage from a record\u2019s retained evidence."
   );
+  queryTool(
+    "verify",
+    "knowledge_verify",
+    "Check that specific records are current and indexed, and that revision, hash, and link expectations still match. Use the returned snapshot when paging. This checks structure and retained evidence, not factual truth or repository behavior."
+  );
   const page = external_exports.strictObject({
     requestId: external_exports.uuid().describe("Generate once and reuse only when retrying the same save."),
     title: external_exports.string().trim().min(1).max(200),

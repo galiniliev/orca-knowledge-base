@@ -142,6 +142,18 @@ try {
   const edited = result(await read(a, page.id)).record;
   assert.equal(edited.title, note.title);
   assert.equal(edited.body.trim(), "Water weekly in spring.");
+  const verified = await call("knowledge_verify", {
+    records: [{ id: page.id, expectedRevision: 2, expectedHash: edited.hash }],
+  });
+  assert.equal(verified.passed, 1);
+  const stale = await call("knowledge_verify", {
+    records: [{ id: page.id, expectedRevision: page.revision, expectedHash: page.hash }],
+  });
+  assert.equal(stale.failed, 1);
+  assert.deepEqual(
+    stale.problems.map(({ code }) => code).sort(),
+    ["hash-mismatch", "revision-mismatch"],
+  );
   const history = await call("knowledge_history", { id: page.id });
   assert.deepEqual(
     history.receipts.map(({ agentId, operation }) => [agentId, operation]),
@@ -206,6 +218,13 @@ try {
     const denied = await read(client, botPage.id);
     assert(denied.isError, JSON.stringify(denied));
     assert(!denied.content[0].text.includes(note.body));
+    const checked = result(
+      await client.callTool({
+        name: "knowledge_verify",
+        arguments: { records: [{ id: botPage.id }] },
+      }),
+    );
+    assert.deepEqual(checked.problems, [{ id: botPage.id, code: "unavailable" }]);
   }
   const invalidOverride = await otherBotClient.callTool({
     name: "knowledge_save_page",
@@ -215,7 +234,7 @@ try {
   assert.match(invalidOverride.content[0].text, /unrecognized key|invalid arguments/i);
 
   console.log(
-    "MCP: shared edits, scoped retrieval, evidence-backed remember, opt-in writes, Git history, replay, revocation, and dedicated bot separation passed",
+    "MCP: shared edits, scoped retrieval and verification, evidence-backed remember, opt-in writes, Git history, replay, revocation, and dedicated bot separation passed",
   );
 } finally {
   await Promise.all(clients.map((client) => client.close()));

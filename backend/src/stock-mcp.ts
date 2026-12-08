@@ -72,7 +72,8 @@ async function main() {
       | "record"
       | "connections"
       | "evidence_read"
-      | "timeline",
+      | "timeline"
+      | "verify",
     name: string,
     description: string,
     limits: z.ZodRawShape = {},
@@ -126,6 +127,11 @@ async function main() {
     "evidence_read",
     "knowledge_evidence",
     "Read a verified passage from a record’s retained evidence.",
+  );
+  queryTool(
+    "verify",
+    "knowledge_verify",
+    "Check that specific records are current and indexed, and that revision, hash, and link expectations still match. Use the returned snapshot when paging. This checks structure and retained evidence, not factual truth or repository behavior.",
   );
   const page = z.strictObject({
     requestId: z.uuid().describe("Generate once and reuse only when retrying the same save."),
