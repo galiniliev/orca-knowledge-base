@@ -109,8 +109,9 @@ function FolderSettings({ selected }: { selected: Binding | null }) {
         {read(botScope) ? "Bot Knowledge folder" : "Shared Knowledge folder"}
       </Heading>
       <Text>
-        Choose an absolute folder on the computer running this plugin. Knowledge files stay there;
-        the plugin installation is separate.
+        {read(botScope)
+          ? "Choose an absolute folder dedicated to this bot. To use the same folder with multiple bots, choose Shared Knowledge above."
+          : "Choose the absolute folder that connected bots share. Configure this folder here once, not separately for each bot."}
       </Text>
       <Input
         label="Folder path"

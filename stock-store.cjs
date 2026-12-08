@@ -53,6 +53,14 @@ function createStockStore(profile, botId, { shared = false } = {}) {
         return await (mutation
           ? withFileTransactionLock(join(pluginDirectory, "stock-operation"), () => apply(invoke))
           : apply(invoke));
+      } catch (error) {
+        if (mutation && error?.code === "ELOCKED") {
+          throw new Error(
+            "Knowledge storage is busy. Wait for any save or import to finish, then retry.",
+            { cause: error },
+          );
+        }
+        throw error;
       } finally {
         signal?.removeEventListener("abort", revoke);
       }
