@@ -64,6 +64,16 @@ try {
     b = await open(otherBotId, true);
   const retry = await open(botId, true);
   assert((await a.listTools()).tools.some((t) => t.name === "knowledge_save_page"));
+  const status = () => a.callTool({ name: "knowledge_status", arguments: {} }).then(result);
+  const initialStatus = await status();
+  assert.deepEqual(Object.keys(initialStatus).sort(), [
+    "available",
+    "counts",
+    "coverage",
+    "ontologyFingerprint",
+    "writesEnabled",
+  ]);
+  assert.equal(initialStatus.writesEnabled, false);
   const note = {
     requestId: randomUUID(),
     title: "Community garden",
@@ -71,6 +81,7 @@ try {
   };
   assert.match((await save(a, note)).content[0].text, /writes are disabled/);
   const enabled = await configure(folder, binding.revision, true);
+  assert.equal((await status()).writesEnabled, true);
   const [first, second] = await Promise.all([save(a, note), save(retry, note)]);
   const receipt = result(first);
   assert.deepEqual(result(second), receipt);

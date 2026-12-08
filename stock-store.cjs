@@ -113,6 +113,24 @@ function createStockStore(profile, botId, { shared = false } = {}) {
     query(input, signal) {
       return forAgent((invoke) => invoke({ operation: "query", input }), { signal });
     },
+    status(signal) {
+      return forAgent(
+        async (invoke, binding) => {
+          const { available, counts, ontologyFingerprint, coverage } = await invoke({
+            operation: "query",
+            input: { operation: "status" },
+          });
+          return {
+            available,
+            counts,
+            ontologyFingerprint,
+            coverage,
+            writesEnabled: binding.writesEnabled,
+          };
+        },
+        { signal },
+      );
+    },
     history(input, signal) {
       return forAgent(
         (invoke) => invoke({ operation: "recover", input: { ...input, operation: "history" } }),
