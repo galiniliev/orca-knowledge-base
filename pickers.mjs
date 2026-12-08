@@ -1,7 +1,4 @@
 import { execFile } from "node:child_process";
-import { readdir, realpath } from "node:fs/promises";
-import { homedir } from "node:os";
-import { dirname, isAbsolute, join } from "node:path";
 import { promisify } from "node:util";
 
 const run = promisify(execFile);
@@ -29,20 +26,4 @@ export async function listLocalBots(signal) {
     .sort((a, b) => a.name.localeCompare(b.name));
   if (bots.length > 498) throw new Error("Too many bots for the picker");
   return bots;
-}
-
-export async function browseFolders(path) {
-  const directory = await realpath(isAbsolute(path ?? "") ? path : homedir());
-  const entries = await readdir(directory, { withFileTypes: true });
-  const folders = entries
-    .filter((entry) => entry.isDirectory() && !entry.name.startsWith("."))
-    .map((entry) => ({ path: join(directory, entry.name), name: entry.name }))
-    .sort((a, b) => a.name.localeCompare(b.name));
-  const parent = dirname(directory);
-  return {
-    directory,
-    parent: parent === directory ? null : parent,
-    folders: folders.slice(0, 500),
-    more: folders.length > 500,
-  };
 }

@@ -5,6 +5,7 @@ import {
   CodeView,
   EmptyState,
   Heading,
+  host,
   IconButton,
   Input,
   Markdown,
@@ -24,9 +25,7 @@ import {
   applyBotScope,
   type Binding,
   botListError,
-  browseFolder,
-  closeFolderPicker,
-  folderPicker,
+  pickFolder,
   loadBots,
   localBots,
   pickingFolder,
@@ -127,7 +126,16 @@ function FolderSettings({ selected }: { selected: Binding | null }) {
         placeholder="Absolute path to your knowledge folder"
         disabled={read(busy)}
       />
-      <FolderPicker />
+      {host.has("files.pickDirectory") ? (
+        <Button
+          variant="outline"
+          icon="folder"
+          disabled={read(busy) || read(pickingFolder)}
+          onPress={() => void pickFolder()}
+        >
+          Browse folder…
+        </Button>
+      ) : null}
       <Switch
         label="Create the folder if it does not exist"
         checked={read(create)}
@@ -142,9 +150,7 @@ function FolderSettings({ selected }: { selected: Binding | null }) {
       />
       <Button
         onPress={() => void connect()}
-        disabled={
-          read(busy) || read(pickingFolder) || Boolean(read(folderPicker)) || !read(folder).trim()
-        }
+        disabled={read(busy) || read(pickingFolder) || !read(folder).trim()}
       >
         {selected ? "Save configuration" : "Connect folder"}
       </Button>
@@ -156,74 +162,6 @@ function FolderSettings({ selected }: { selected: Binding | null }) {
         </Text>
       </Callout>
     </>
-  );
-}
-
-function FolderPicker() {
-  const current = read(folderPicker);
-  const loading = read(pickingFolder);
-  if (!current) {
-    return (
-      <Button
-        variant="outline"
-        icon="folder"
-        disabled={read(busy) || loading}
-        onPress={() => void browseFolder(read(folder).trim())}
-      >
-        {loading ? "Opening folders…" : "Choose folder…"}
-      </Button>
-    );
-  }
-  return (
-    <Stack gap="sm">
-      <Text muted size="xs">
-        {current.directory}
-      </Text>
-      {current.parent ? (
-        <Button
-          variant="ghost"
-          disabled={loading}
-          onPress={() => void browseFolder(current.parent!)}
-        >
-          Go to parent folder
-        </Button>
-      ) : null}
-      {current.folders.length ? (
-        <Select
-          label="Open a subfolder"
-          placeholder="Select a folder"
-          options={current.folders.map(({ name }, index) => ({
-            value: String(index),
-            label: name,
-          }))}
-          disabled={loading}
-          onChange={(index) => {
-            const child = current.folders[Number(index)];
-            if (child) void browseFolder(child.path);
-          }}
-        />
-      ) : null}
-      {current.more ? (
-        <Text muted size="xs">
-          Showing the first 500 subfolders. You can paste another path above.
-        </Text>
-      ) : null}
-      <Row gap="xs">
-        <Button
-          variant="outline"
-          disabled={loading}
-          onPress={() => {
-            set(folder, current.directory);
-            closeFolderPicker();
-          }}
-        >
-          Use this folder
-        </Button>
-        <Button variant="ghost" onPress={closeFolderPicker}>
-          Cancel
-        </Button>
-      </Row>
-    </Stack>
   );
 }
 

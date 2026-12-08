@@ -1,4 +1,4 @@
-import { atom, plugin, read, set } from "orca";
+import { atom, host, plugin, read, set } from "orca";
 import { fitsSidebarTree, folderKey, folderTree, type FolderEntry } from "./file-tree";
 
 export type Binding = {
@@ -10,12 +10,6 @@ export type Binding = {
   browseOnly?: true;
 };
 type LocalBot = { id: string; name: string };
-type FolderListing = {
-  directory: string;
-  parent: string | null;
-  folders: { path: string; name: string }[];
-  more: boolean;
-};
 type Scope = { botId?: string };
 type BindingStamp = Pick<Binding, "vaultId" | "revision">;
 type WorkspaceLink = { id: string; name: string };
@@ -24,7 +18,6 @@ type BrowseInput = Scope & { query?: string; limit: number; offset: number; snap
 declare module "orca" {
   interface PluginRequests {
     "knowledge.bots": { input: null; output: LocalBot[] };
-    "knowledge.folders": { input: { path: string }; output: FolderListing };
     "knowledge.binding": { input: Scope | null; output: Binding | null };
     "knowledge.configure": {
       input: Scope & {
@@ -85,7 +78,6 @@ export function setSelectedBot(bot: SelectedBot): void {
 }
 export const localBots = atom<LocalBot[]>([]);
 export const botListError = atom(false);
-export const folderPicker = atom<FolderListing | null>(null);
 export const pickingFolder = atom(false);
 let pickerRequest = 0;
 
@@ -99,19 +91,22 @@ export async function loadBots(): Promise<void> {
   }
 }
 
-export function closeFolderPicker(): void {
+function resetFolderPicker(): void {
   ++pickerRequest;
-  set(folderPicker, null);
   set(pickingFolder, false);
 }
 
-export async function browseFolder(path: string): Promise<void> {
+const pickDirectory = host.call as typeof host.call &
+  ((method: "files.pickDirectory") => Promise<{ path: string | null }>);
+
+export async function pickFolder(): Promise<void> {
+  if (read(busy) || read(pickingFolder)) return;
   const request = ++pickerRequest;
   set(pickingFolder, true);
   set(error, null);
   try {
-    const listing = await plugin.request("knowledge.folders", { path });
-    if (request === pickerRequest) set(folderPicker, listing);
+    const { path } = await pickDirectory("files.pickDirectory");
+    if (request === pickerRequest && path) set(folder, path);
   } catch (reason) {
     if (request === pickerRequest) fail(reason);
   } finally {
@@ -140,7 +135,7 @@ export function changeSection(value: string): void {
     return;
   }
   set(section, value);
-  closeFolderPicker();
+  resetFolderPicker();
   if (value === "configure") {
     void loadBots();
   } else {
@@ -213,7 +208,7 @@ export async function refresh(): Promise<void> {
   }
   set(binding, null);
   set(workspaceLink, null);
-  closeFolderPicker();
+  resetFolderPicker();
   set(files, []);
   set(directories, new Map());
   pendingDirectories.clear();
@@ -509,7 +504,7 @@ export async function selectFile(key: string, append = false): Promise<void> {
             revision: selected.revision,
           }),
     );
-    if (request !== previewSequence) {
+    if (request !== previewSequence || result.opened === true) {
       return;
     }
     set(preview, {
