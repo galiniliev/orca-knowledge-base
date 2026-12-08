@@ -266,15 +266,33 @@ try {
   assert.equal(sharedBrowse.browseOnly, true);
   const profileAlias = join(root, "profile-alias");
   await symlink(root, profileAlias, "junction");
-  for (const id of [botId, otherBotId]) {
-    const client = await open(id, true, sharedBrowse.vaultId, profileAlias);
+  const sharedFileClients = await Promise.all(
+    [botId, otherBotId].map((id) => open(id, true, sharedBrowse.vaultId, profileAlias)),
+  );
+  const search = (client, query) => client.callTool({ name: "knowledge_search", arguments: { query } });
+  for (const client of sharedFileClients) {
     const response = await client.callTool({
       name: "knowledge_read_file", arguments: { path: "guides/replay.md" },
     });
     assert.equal(result(response).text, "Read the replay before removing the live check.");
-    const search = async (query) => result(await client.callTool({ name: "knowledge_search", arguments: { query } }));
-    assert.deepEqual((await search("removing check")).records.map(({ path }) => path), ["guides/replay.md"]);
-    assert.equal((await search("file grant")).total, 0);
+    assert.deepEqual(result(await search(client, "removing check")).records.map(({ path }) => path), ["guides/replay.md"]);
+    assert.equal(result(await search(client, "file grant")).total, 0);
+  }
+
+  // A shared vault ID must not authorize reads through a different, dedicated binding.
+  const wrongScope = await open(otherBotId, false, sharedBrowse.vaultId, profileAlias);
+  const deniedSearch = await search(wrongScope, "removing check");
+  assert(deniedSearch.isError);
+  assert.match(deniedSearch.content[0].text, /authorized read-only vault is not connected/);
+
+  const updatedGuide = "Require a fresh runner receipt before retiring the replay gate.";
+  await writeFile(join(botFolder, "guides", "replay.md"), updatedGuide);
+  for (const client of sharedFileClients) {
+    assert.equal(result(await search(client, "removing check")).total, 0);
+    assert.deepEqual(result(await search(client, "runner receipt")).records.map(({ path }) => path), ["guides/replay.md"]);
+    assert.equal(result(await client.callTool({
+      name: "knowledge_read_file", arguments: { path: "guides/replay.md" },
+    })).text, updatedGuide);
   }
 
   const importedFolder = join(root, "imported-vault");
