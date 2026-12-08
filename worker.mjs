@@ -1,32 +1,31 @@
-import { createRequire } from 'node:module'
+import stock from "./stock-store.cjs";
 
-const { KnowledgeWorkerService } = createRequire(import.meta.url)('./backend/dist/engine.cjs')
-let service
-let registration
-let lane = Promise.resolve()
-let nextId = 0
+let store;
 
 export default function activate(orca) {
-  if (typeof orca.knowledge?.handle !== 'function') {
-    throw new Error('Knowledge requires an Orca build with the Knowledge backend channel')
+  const profile = process.env.ORCA_USER_DATA_PATH;
+  if (!profile) {
+    throw new Error("Orca did not provide a profile path for Knowledge");
   }
-  service = new KnowledgeWorkerService()
-  registration = orca.knowledge.handle((request) => {
-    // Storage is serialized; cancellation retires this process rather than replaying a write.
-    const task = lane.then(() =>
-      service.handle({
-        ...request,
-        id: nextId++,
-        authority: { ...request.authority, revocation: new SharedArrayBuffer(4) }
-      })
-    )
-    lane = task.catch(() => undefined)
-    return task
-  })
+  store = stock.createStockStore(profile);
+  const handle = (name, makeRequest) => {
+    orca.panels.handle(name, (input, { signal }) => store.call(makeRequest(input), signal));
+  };
+  handle("knowledge.binding", () => ({ operation: "binding" }));
+  handle("knowledge.configure", (input) => ({
+    operation: "configure",
+    input: { ...input, botId: stock.scope, writesEnabled: false },
+  }));
+  handle("knowledge.browse", (input) => ({
+    operation: "query",
+    input: { ...input, operation: input.query ? "grep" : "records" },
+  }));
+  handle("knowledge.preview", ({ id, expectedHash, offset }) => ({
+    operation: "query",
+    input: { operation: "record", id, expectedHash, offset, maxChars: 3000 },
+  }));
 }
 
 export async function deactivate() {
-  registration?.dispose()
-  await lane
-  service?.close()
+  await store?.close();
 }

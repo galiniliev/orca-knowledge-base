@@ -1,4 +1,4 @@
-import { knowledgeFileTree } from './file-tree'
+import { knowledgeFileTree } from "./file-tree";
 import {
   Button,
   Callout,
@@ -6,7 +6,7 @@ import {
   Heading,
   IconButton,
   Input,
-  on,
+  Markdown,
   read,
   Row,
   set,
@@ -16,13 +16,12 @@ import {
   Tabs,
   Text,
   Tree,
-  type PanelContext
-} from 'orca'
+} from "orca";
 import {
   browse,
   busy,
   connect,
-  context,
+  binding,
   create,
   error,
   files,
@@ -36,27 +35,22 @@ import {
   selectFile,
   toggleFolder,
   refresh,
+  preview,
   section,
   total,
-  writes
-} from './state'
+} from "./state";
 
-export function setup(ctx: PanelContext): void {
-  ctx.subscriptions.push(
-    on('workspace.changed', () => {
-      void refresh()
-    })
-  )
-  void refresh()
+export function setup(): void {
+  void refresh();
 }
 
 function Configure() {
-  const selected = read(context)
+  const selected = read(binding);
   return (
     <Stack gap="md">
       <Heading level={3}>Knowledge folder</Heading>
       <Text>
-        Choose an absolute folder on the computer where this bot runs. Knowledge files stay there;
+        Choose an absolute folder on the computer running this plugin. Knowledge files stay there;
         the plugin installation is separate.
       </Text>
       <Input
@@ -72,17 +66,8 @@ function Configure() {
         onChange={(value) => set(create, value)}
         disabled={read(busy)}
       />
-      <Switch
-        label="Allow bot sessions to save knowledge"
-        checked={read(writes)}
-        onChange={(value) => set(writes, value)}
-        disabled={read(busy)}
-      />
-      <Button
-        onPress={() => void connect()}
-        disabled={read(busy) || !selected?.bot || !read(folder).trim()}
-      >
-        {selected?.binding ? 'Save configuration' : 'Connect folder'}
+      <Button onPress={() => void connect()} disabled={read(busy) || !read(folder).trim()}>
+        {selected ? "Save configuration" : "Connect folder"}
       </Button>
       <Callout title="Your files stay yours" icon="branch">
         <Text>
@@ -91,31 +76,31 @@ function Configure() {
         </Text>
       </Callout>
     </Stack>
-  )
+  );
 }
 
 function Browse() {
-  const selected = read(context)
-  if (!selected?.binding) {
+  const selected = read(binding);
+  if (!selected) {
     return (
       <Stack gap="md">
         <EmptyState
           icon="book"
           title="No knowledge folder connected"
-          description="Connect a folder to give this bot durable, evidence-backed knowledge."
+          description="Connect a folder to browse its evidence-backed records."
         />
-        <Button onPress={() => set(section, 'configure')}>Connect knowledge folder</Button>
+        <Button onPress={() => set(section, "configure")}>Connect knowledge folder</Button>
       </Stack>
-    )
+    );
   }
-  if (selected.binding.state !== 'ready') {
+  if (selected.state !== "ready") {
     return (
       <EmptyState
         icon="warning"
         title="Knowledge needs attention"
         description="The configured storage is not ready. Check its folder and configuration; missing data will not be recreated empty."
       />
-    )
+    );
   }
   return (
     <Stack gap="md">
@@ -149,24 +134,23 @@ function Browse() {
         </Callout>
       ) : null}
       <Text muted size="xs">
-        {read(files).length} of {read(total)} records · opens read-only in the main pane
+        {read(files).length} of {read(total)} records · read-only
       </Text>
       {read(files).length ? (
         <Tree
           label="Knowledge files"
-          appearance="files"
           items={knowledgeFileTree(read(files))}
           selected={read(selectedFile)}
           expanded={read(expandedFolders)}
           onToggle={({ key, expanded }) => toggleFolder(key, expanded)}
-          onSelect={({ key }) => selectFile(key)}
-          onAction={({ key }) => selectFile(key, false)}
+          onSelect={({ key }) => void selectFile(key)}
+          onAction={({ key }) => void selectFile(key)}
         />
       ) : (
         <EmptyState
           icon="book"
-          title={read(query).trim() ? 'No matching records' : 'No current records yet'}
-          description="The bot can create knowledge pages and evidence-backed claims through its tools."
+          title={read(query).trim() ? "No matching records" : "No current records yet"}
+          description="Records in the connected folder appear here."
         />
       )}
       {read(nextOffset) !== null ? (
@@ -174,12 +158,30 @@ function Browse() {
           Load more files
         </Button>
       ) : null}
+      <Preview />
     </Stack>
-  )
+  );
+}
+
+function Preview() {
+  const current = read(preview);
+  if (!current) {
+    return null;
+  }
+  return (
+    <Stack gap="sm">
+      <Heading level={3}>{current.title}</Heading>
+      <Markdown content={current.body} />
+      {current.nextOffset !== null ? (
+        <Button variant="outline" onPress={() => void selectFile(read(selectedFile), true)}>
+          Load more of this record
+        </Button>
+      ) : null}
+    </Stack>
+  );
 }
 
 export default function Panel() {
-  const selected = read(context)
   return (
     <Stack gap="md">
       <Row justify="between">
@@ -191,40 +193,27 @@ export default function Panel() {
           disabled={read(busy)}
         />
       </Row>
-      {selected?.bot ? (
-        <Text muted size="xs">
-          {selected.bot.name}
-        </Text>
-      ) : null}
       {read(error) ? (
         <Callout
           tone="danger"
-          title={read(files).length ? 'Couldn’t complete that action' : 'Knowledge unavailable'}
+          title={read(files).length ? "Couldn’t complete that action" : "Knowledge unavailable"}
           icon="warning"
         >
           <Text>{read(error)}</Text>
         </Callout>
       ) : null}
-      {selected?.bot ? (
-        <Tabs
-          label="Knowledge sections"
-          value={read(section)}
-          onChange={(value) => set(section, value)}
-        >
-          <Tab value="browse" label="Browse" icon="folder">
-            <Browse />
-          </Tab>
-          <Tab value="configure" label="Configure" icon="settings">
-            <Configure />
-          </Tab>
-        </Tabs>
-      ) : !read(error) ? (
-        <EmptyState
-          icon="bot"
-          title="Open a bot"
-          description="Knowledge belongs to the bot you are viewing. Select a bot to connect or browse its folder."
-        />
-      ) : null}
+      <Tabs
+        label="Knowledge sections"
+        value={read(section)}
+        onChange={(value) => set(section, value)}
+      >
+        <Tab value="browse" label="Browse" icon="folder">
+          <Browse />
+        </Tab>
+        <Tab value="configure" label="Configure" icon="settings">
+          <Configure />
+        </Tab>
+      </Tabs>
     </Stack>
-  )
+  );
 }
