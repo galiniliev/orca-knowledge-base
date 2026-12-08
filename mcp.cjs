@@ -11,9 +11,9 @@ var __commonJS = (cb, mod) => function __require() {
     throw mod = 0, e;
   }
 };
-var __export = (target, all) => {
+var __export = (target2, all) => {
   for (var name in all)
-    __defProp(target, name, { get: all[name], enumerable: true });
+    __defProp(target2, name, { get: all[name], enumerable: true });
 };
 var __copyProps = (to, from, except, desc) => {
   if (from && typeof from === "object" || typeof from === "function") {
@@ -23,12 +23,12 @@ var __copyProps = (to, from, except, desc) => {
   }
   return to;
 };
-var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__getProtoOf(mod)) : {}, __copyProps(
+var __toESM = (mod, isNodeMode, target2) => (target2 = mod != null ? __create(__getProtoOf(mod)) : {}, __copyProps(
   // If the importer is in node compatibility mode or this is not an ESM
   // file that has been converted to a CommonJS file using a Babel-
   // compatible transform (i.e. "__esModule" has not been set), then set
   // "default" to the CommonJS "module.exports" for node compatibility.
-  isNodeMode || !mod || !mod.__esModule ? __defProp(target, "default", { value: mod, enumerable: true }) : target,
+  isNodeMode || !mod || !mod.__esModule ? __defProp(target2, "default", { value: mod, enumerable: true }) : target2,
   mod
 ));
 
@@ -80,10 +80,10 @@ var require_code = __commonJS({
       }
       get names() {
         var _a3;
-        return (_a3 = this._names) !== null && _a3 !== void 0 ? _a3 : this._names = this._items.reduce((names, c) => {
+        return (_a3 = this._names) !== null && _a3 !== void 0 ? _a3 : this._names = this._items.reduce((names2, c) => {
           if (c instanceof Name)
-            names[c.str] = (names[c.str] || 0) + 1;
-          return names;
+            names2[c.str] = (names2[c.str] || 0) + 1;
+          return names2;
         }, {});
       }
     };
@@ -409,11 +409,11 @@ var require_codegen = __commonJS({
         const rhs = this.rhs === void 0 ? "" : ` = ${this.rhs}`;
         return `${varKind} ${this.name}${rhs};` + _n;
       }
-      optimizeNames(names, constants) {
-        if (!names[this.name.str])
+      optimizeNames(names2, constants) {
+        if (!names2[this.name.str])
           return;
         if (this.rhs)
-          this.rhs = optimizeExpr(this.rhs, names, constants);
+          this.rhs = optimizeExpr(this.rhs, names2, constants);
         return this;
       }
       get names() {
@@ -430,15 +430,15 @@ var require_codegen = __commonJS({
       render({ _n }) {
         return `${this.lhs} = ${this.rhs};` + _n;
       }
-      optimizeNames(names, constants) {
-        if (this.lhs instanceof code_1.Name && !names[this.lhs.str] && !this.sideEffects)
+      optimizeNames(names2, constants) {
+        if (this.lhs instanceof code_1.Name && !names2[this.lhs.str] && !this.sideEffects)
           return;
-        this.rhs = optimizeExpr(this.rhs, names, constants);
+        this.rhs = optimizeExpr(this.rhs, names2, constants);
         return this;
       }
       get names() {
-        const names = this.lhs instanceof code_1.Name ? {} : { ...this.lhs.names };
-        return addExprNames(names, this.rhs);
+        const names2 = this.lhs instanceof code_1.Name ? {} : { ...this.lhs.names };
+        return addExprNames(names2, this.rhs);
       }
     };
     var AssignOp = class extends Assign {
@@ -494,8 +494,8 @@ var require_codegen = __commonJS({
       optimizeNodes() {
         return `${this.code}` ? this : void 0;
       }
-      optimizeNames(names, constants) {
-        this.code = optimizeExpr(this.code, names, constants);
+      optimizeNames(names2, constants) {
+        this.code = optimizeExpr(this.code, names2, constants);
         return this;
       }
       get names() {
@@ -524,20 +524,20 @@ var require_codegen = __commonJS({
         }
         return nodes.length > 0 ? this : void 0;
       }
-      optimizeNames(names, constants) {
+      optimizeNames(names2, constants) {
         const { nodes } = this;
         let i = nodes.length;
         while (i--) {
           const n = nodes[i];
-          if (n.optimizeNames(names, constants))
+          if (n.optimizeNames(names2, constants))
             continue;
-          subtractNames(names, n.names);
+          subtractNames(names2, n.names);
           nodes.splice(i, 1);
         }
         return nodes.length > 0 ? this : void 0;
       }
       get names() {
-        return this.nodes.reduce((names, n) => addNames(names, n.names), {});
+        return this.nodes.reduce((names2, n) => addNames(names2, n.names), {});
       }
     };
     var BlockNode = class extends ParentNode {
@@ -582,20 +582,20 @@ var require_codegen = __commonJS({
           return void 0;
         return this;
       }
-      optimizeNames(names, constants) {
+      optimizeNames(names2, constants) {
         var _a3;
-        this.else = (_a3 = this.else) === null || _a3 === void 0 ? void 0 : _a3.optimizeNames(names, constants);
-        if (!(super.optimizeNames(names, constants) || this.else))
+        this.else = (_a3 = this.else) === null || _a3 === void 0 ? void 0 : _a3.optimizeNames(names2, constants);
+        if (!(super.optimizeNames(names2, constants) || this.else))
           return;
-        this.condition = optimizeExpr(this.condition, names, constants);
+        this.condition = optimizeExpr(this.condition, names2, constants);
         return this;
       }
       get names() {
-        const names = super.names;
-        addExprNames(names, this.condition);
+        const names2 = super.names;
+        addExprNames(names2, this.condition);
         if (this.else)
-          addNames(names, this.else.names);
-        return names;
+          addNames(names2, this.else.names);
+        return names2;
       }
     };
     If.kind = "if";
@@ -610,10 +610,10 @@ var require_codegen = __commonJS({
       render(opts) {
         return `for(${this.iteration})` + super.render(opts);
       }
-      optimizeNames(names, constants) {
-        if (!super.optimizeNames(names, constants))
+      optimizeNames(names2, constants) {
+        if (!super.optimizeNames(names2, constants))
           return;
-        this.iteration = optimizeExpr(this.iteration, names, constants);
+        this.iteration = optimizeExpr(this.iteration, names2, constants);
         return this;
       }
       get names() {
@@ -634,8 +634,8 @@ var require_codegen = __commonJS({
         return `for(${varKind} ${name}=${from}; ${name}<${to}; ${name}++)` + super.render(opts);
       }
       get names() {
-        const names = addExprNames(super.names, this.from);
-        return addExprNames(names, this.to);
+        const names2 = addExprNames(super.names, this.from);
+        return addExprNames(names2, this.to);
       }
     };
     var ForIter = class extends For {
@@ -649,10 +649,10 @@ var require_codegen = __commonJS({
       render(opts) {
         return `for(${this.varKind} ${this.name} ${this.loop} ${this.iterable})` + super.render(opts);
       }
-      optimizeNames(names, constants) {
-        if (!super.optimizeNames(names, constants))
+      optimizeNames(names2, constants) {
+        if (!super.optimizeNames(names2, constants))
           return;
-        this.iterable = optimizeExpr(this.iterable, names, constants);
+        this.iterable = optimizeExpr(this.iterable, names2, constants);
         return this;
       }
       get names() {
@@ -694,20 +694,20 @@ var require_codegen = __commonJS({
         (_b = this.finally) === null || _b === void 0 ? void 0 : _b.optimizeNodes();
         return this;
       }
-      optimizeNames(names, constants) {
+      optimizeNames(names2, constants) {
         var _a3, _b;
-        super.optimizeNames(names, constants);
-        (_a3 = this.catch) === null || _a3 === void 0 ? void 0 : _a3.optimizeNames(names, constants);
-        (_b = this.finally) === null || _b === void 0 ? void 0 : _b.optimizeNames(names, constants);
+        super.optimizeNames(names2, constants);
+        (_a3 = this.catch) === null || _a3 === void 0 ? void 0 : _a3.optimizeNames(names2, constants);
+        (_b = this.finally) === null || _b === void 0 ? void 0 : _b.optimizeNames(names2, constants);
         return this;
       }
       get names() {
-        const names = super.names;
+        const names2 = super.names;
         if (this.catch)
-          addNames(names, this.catch.names);
+          addNames(names2, this.catch.names);
         if (this.finally)
-          addNames(names, this.finally.names);
-        return names;
+          addNames(names2, this.finally.names);
+        return names2;
       }
     };
     var Catch = class extends BlockNode {
@@ -991,15 +991,15 @@ var require_codegen = __commonJS({
       }
     };
     exports2.CodeGen = CodeGen;
-    function addNames(names, from) {
+    function addNames(names2, from) {
       for (const n in from)
-        names[n] = (names[n] || 0) + (from[n] || 0);
-      return names;
+        names2[n] = (names2[n] || 0) + (from[n] || 0);
+      return names2;
     }
-    function addExprNames(names, from) {
-      return from instanceof code_1._CodeOrName ? addNames(names, from.names) : names;
+    function addExprNames(names2, from) {
+      return from instanceof code_1._CodeOrName ? addNames(names2, from.names) : names2;
     }
-    function optimizeExpr(expr, names, constants) {
+    function optimizeExpr(expr, names2, constants) {
       if (expr instanceof code_1.Name)
         return replaceName(expr);
       if (!canOptimize(expr))
@@ -1015,18 +1015,18 @@ var require_codegen = __commonJS({
       }, []));
       function replaceName(n) {
         const c = constants[n.str];
-        if (c === void 0 || names[n.str] !== 1)
+        if (c === void 0 || names2[n.str] !== 1)
           return n;
-        delete names[n.str];
+        delete names2[n.str];
         return c;
       }
       function canOptimize(e) {
-        return e instanceof code_1._Code && e._items.some((c) => c instanceof code_1.Name && names[c.str] === 1 && constants[c.str] !== void 0);
+        return e instanceof code_1._Code && e._items.some((c) => c instanceof code_1.Name && names2[c.str] === 1 && constants[c.str] !== void 0);
       }
     }
-    function subtractNames(names, from) {
+    function subtractNames(names2, from) {
       for (const n in from)
-        names[n] = (names[n] || 0) - (from[n] || 0);
+        names2[n] = (names2[n] || 0) - (from[n] || 0);
     }
     function not(x) {
       return typeof x == "boolean" || typeof x == "number" || x === null ? !x : (0, code_1._)`!${par(x)}`;
@@ -1060,10 +1060,10 @@ var require_util = __commonJS({
     var codegen_1 = require_codegen();
     var code_1 = require_code();
     function toHash(arr) {
-      const hash2 = {};
+      const hash3 = {};
       for (const item of arr)
-        hash2[item] = true;
-      return hash2;
+        hash3[item] = true;
+      return hash3;
     }
     exports2.toHash = toHash;
     function alwaysValidSchema(it, schema) {
@@ -1224,7 +1224,7 @@ var require_names = __commonJS({
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     var codegen_1 = require_codegen();
-    var names = {
+    var names2 = {
       // validation function arguments
       data: new codegen_1.Name("data"),
       // data passed to validation function
@@ -1253,7 +1253,7 @@ var require_names = __commonJS({
       jsonLen: new codegen_1.Name("jsonLen"),
       jsonPart: new codegen_1.Name("jsonPart")
     };
-    exports2.default = names;
+    exports2.default = names2;
   }
 });
 
@@ -3911,58 +3911,58 @@ var require_fast_uri = __commonJS({
       return serialize(resolved, schemelessOptions);
     }
     function resolveComponent(base, relative, options, skipNormalization) {
-      const target = {};
+      const target2 = {};
       if (!skipNormalization) {
         base = parse3(serialize(base, options), options);
         relative = parse3(serialize(relative, options), options);
       }
       options = options || {};
       if (!options.tolerant && relative.scheme) {
-        target.scheme = relative.scheme;
-        target.userinfo = relative.userinfo;
-        target.host = relative.host;
-        target.port = relative.port;
-        target.path = removeDotSegments(relative.path || "");
-        target.query = relative.query;
+        target2.scheme = relative.scheme;
+        target2.userinfo = relative.userinfo;
+        target2.host = relative.host;
+        target2.port = relative.port;
+        target2.path = removeDotSegments(relative.path || "");
+        target2.query = relative.query;
       } else {
         if (relative.userinfo !== void 0 || relative.host !== void 0 || relative.port !== void 0) {
-          target.userinfo = relative.userinfo;
-          target.host = relative.host;
-          target.port = relative.port;
-          target.path = removeDotSegments(relative.path || "");
-          target.query = relative.query;
+          target2.userinfo = relative.userinfo;
+          target2.host = relative.host;
+          target2.port = relative.port;
+          target2.path = removeDotSegments(relative.path || "");
+          target2.query = relative.query;
         } else {
           if (!relative.path) {
-            target.path = base.path;
+            target2.path = base.path;
             if (relative.query !== void 0) {
-              target.query = relative.query;
+              target2.query = relative.query;
             } else {
-              target.query = base.query;
+              target2.query = base.query;
             }
           } else {
             if (relative.path[0] === "/") {
-              target.path = removeDotSegments(relative.path);
+              target2.path = removeDotSegments(relative.path);
             } else {
               const baseHasAuthority = base.userinfo !== void 0 || base.host !== void 0 || base.port !== void 0;
               if (baseHasAuthority && !base.path) {
-                target.path = "/" + relative.path;
+                target2.path = "/" + relative.path;
               } else if (!base.path) {
-                target.path = relative.path;
+                target2.path = relative.path;
               } else {
-                target.path = base.path.slice(0, base.path.lastIndexOf("/") + 1) + relative.path;
+                target2.path = base.path.slice(0, base.path.lastIndexOf("/") + 1) + relative.path;
               }
-              target.path = base.scheme === void 0 && !baseHasAuthority && target.path[0] !== "/" ? removeDotSegmentsRelative(target.path) : removeDotSegments(target.path);
+              target2.path = base.scheme === void 0 && !baseHasAuthority && target2.path[0] !== "/" ? removeDotSegmentsRelative(target2.path) : removeDotSegments(target2.path);
             }
-            target.query = relative.query;
+            target2.query = relative.query;
           }
-          target.userinfo = base.userinfo;
-          target.host = base.host;
-          target.port = base.port;
+          target2.userinfo = base.userinfo;
+          target2.host = base.host;
+          target2.port = base.port;
         }
-        target.scheme = base.scheme;
+        target2.scheme = base.scheme;
       }
-      target.fragment = relative.fragment;
-      return target;
+      target2.fragment = relative.fragment;
+      return target2;
     }
     function equal(uriA, uriB, options) {
       const normalizedA = normalizeComparableURI(uriA, options);
@@ -8074,8 +8074,8 @@ var ZodType = class {
       description
     });
   }
-  pipe(target) {
-    return ZodPipeline.create(this, target);
+  pipe(target2) {
+    return ZodPipeline.create(this, target2);
   }
   readonly() {
     return ZodReadonly.create(this);
@@ -11634,8 +11634,8 @@ function defineLazy(object3, key, getter) {
 function objectClone(obj) {
   return Object.create(Object.getPrototypeOf(obj), Object.getOwnPropertyDescriptors(obj));
 }
-function assignProp(target, prop, value) {
-  Object.defineProperty(target, prop, {
+function assignProp(target2, prop, value) {
+  Object.defineProperty(target2, prop, {
     value,
     writable: true,
     enumerable: true,
@@ -11649,8 +11649,8 @@ function rawShape(def) {
 function sourceShape(schema) {
   return rawShape(schema._zod.def) ?? schema._zod.def.shape;
 }
-function deferProp(target, key, getter) {
-  Object.defineProperty(target, key, {
+function deferProp(target2, key, getter) {
+  Object.defineProperty(target2, key, {
     get() {
       const value = getter();
       assignProp(this, key, value);
@@ -11660,36 +11660,36 @@ function deferProp(target, key, getter) {
     configurable: true
   });
 }
-function putProp(target, key, value) {
-  if (key in target)
-    assignProp(target, key, value);
+function putProp(target2, key, value) {
+  if (key in target2)
+    assignProp(target2, key, value);
   else
-    target[key] = value;
+    target2[key] = value;
 }
-function mirrorShape(target, source, keys, wrap) {
+function mirrorShape(target2, source, keys, wrap) {
   const raw = sourceShape(source);
   for (const key of keys) {
     const desc = Object.getOwnPropertyDescriptor(raw, key);
     if (!desc.enumerable)
       continue;
     if (desc.get) {
-      deferProp(target, key, () => {
+      deferProp(target2, key, () => {
         const value = source._zod.def.shape[key];
         return wrap ? wrap(value, key) : value;
       });
     } else
-      putProp(target, key, wrap ? wrap(desc.value, key) : desc.value);
+      putProp(target2, key, wrap ? wrap(desc.value, key) : desc.value);
   }
 }
-function mirrorProps(target, source) {
+function mirrorProps(target2, source) {
   for (const key of Reflect.ownKeys(source)) {
     const desc = Object.getOwnPropertyDescriptor(source, key);
     if (!desc.enumerable)
       continue;
     if (desc.get)
-      deferProp(target, key, () => source[key]);
+      deferProp(target2, key, () => source[key]);
     else
-      putProp(target, key, desc.value);
+      putProp(target2, key, desc.value);
   }
 }
 function mergeDefs(...defs) {
@@ -11868,35 +11868,35 @@ function normalizeParams(_params) {
   return params;
 }
 function createTransparentProxy(getter) {
-  let target;
+  let target2;
   return new Proxy({}, {
     get(_, prop, receiver) {
-      target ?? (target = getter());
-      return Reflect.get(target, prop, receiver);
+      target2 ?? (target2 = getter());
+      return Reflect.get(target2, prop, receiver);
     },
     set(_, prop, value, receiver) {
-      target ?? (target = getter());
-      return Reflect.set(target, prop, value, receiver);
+      target2 ?? (target2 = getter());
+      return Reflect.set(target2, prop, value, receiver);
     },
     has(_, prop) {
-      target ?? (target = getter());
-      return Reflect.has(target, prop);
+      target2 ?? (target2 = getter());
+      return Reflect.has(target2, prop);
     },
     deleteProperty(_, prop) {
-      target ?? (target = getter());
-      return Reflect.deleteProperty(target, prop);
+      target2 ?? (target2 = getter());
+      return Reflect.deleteProperty(target2, prop);
     },
     ownKeys(_) {
-      target ?? (target = getter());
-      return Reflect.ownKeys(target);
+      target2 ?? (target2 = getter());
+      return Reflect.ownKeys(target2);
     },
     getOwnPropertyDescriptor(_, prop) {
-      target ?? (target = getter());
-      return Reflect.getOwnPropertyDescriptor(target, prop);
+      target2 ?? (target2 = getter());
+      return Reflect.getOwnPropertyDescriptor(target2, prop);
     },
     defineProperty(_, prop, descriptor) {
-      target ?? (target = getter());
-      return Reflect.defineProperty(target, prop, descriptor);
+      target2 ?? (target2 = getter());
+      return Reflect.defineProperty(target2, prop, descriptor);
     }
   });
 }
@@ -12379,10 +12379,10 @@ function $constructor(name, initializer3, proto, params) {
       let up = own2;
       while (up && up !== ctorProto)
         up = Object.getPrototypeOf(up);
-      const target = up ?? own2;
-      if (!initialized.has(target)) {
-        initialized.add(target);
-        members(target, protoMembers);
+      const target2 = up ?? own2;
+      if (!initialized.has(target2)) {
+        initialized.add(target2);
+        members(target2, protoMembers);
       }
     }
     const proto2 = _.prototype;
@@ -14517,16 +14517,16 @@ var $ZodObjectJIT = /* @__PURE__ */ $constructor("$ZodObjectJIT", (inst, def) =>
             return payload;
           }`;
     doc.write(`const input = payload.value;`);
-    const ids2 = /* @__PURE__ */ Object.create(null);
+    const ids3 = /* @__PURE__ */ Object.create(null);
     let counter = 0;
     for (const key of normalized.allKeys) {
-      ids2[key] = `key_${counter++}`;
+      ids3[key] = `key_${counter++}`;
     }
     doc.write(memo2 ? `const newResult = memo.alloc(inst, payload, {}, ctx);` : `const newResult = {};`);
     for (const key of normalized.allKeys) {
       if (key === "__proto__")
         continue;
-      const id2 = ids2[key];
+      const id2 = ids3[key];
       const k = typeof key === "symbol" ? `syms[${syms.indexOf(key)}]` : esc(key);
       const isPresent = `${k} in input`;
       const schema = shape[key];
@@ -23894,8 +23894,8 @@ function withParser(schema, parser) {
     installCompiledUserMethods(clone2, schema, parser);
   return clone2;
 }
-function installCompiledUserMethods(target, source, parser) {
-  const targetAny = target;
+function installCompiledUserMethods(target2, source, parser) {
+  const targetAny = target2;
   const sourceAny = source;
   if (typeof sourceAny.safeParse === "function") {
     const originalSafeParse = sourceAny.safeParse;
@@ -26498,26 +26498,26 @@ function _stringFormat(Class2, format, fnOrRegex, _params = {}) {
 }
 
 // dependency/zod/v4/core/to-json-schema.js
-function assignProps(target, ...sources) {
+function assignProps(target2, ...sources) {
   for (const source of sources) {
     for (const key of Reflect.ownKeys(source)) {
       if (Object.prototype.propertyIsEnumerable.call(source, key)) {
-        assignProp(target, key, source[key]);
+        assignProp(target2, key, source[key]);
       }
     }
   }
-  return target;
+  return target2;
 }
 function initializeContext(params) {
-  let target = params?.target ?? "draft-2020-12";
-  if (target === "draft-4")
-    target = "draft-04";
-  if (target === "draft-7")
-    target = "draft-07";
+  let target2 = params?.target ?? "draft-2020-12";
+  if (target2 === "draft-4")
+    target2 = "draft-04";
+  if (target2 === "draft-7")
+    target2 = "draft-07";
   return {
     processors: params.processors ?? {},
     metadataRegistry: params?.metadata ?? globalRegistry,
-    target,
+    target: target2,
     unrepresentable: params?.unrepresentable ?? "throw",
     override: params?.override ?? (() => {
     }),
@@ -27020,8 +27020,8 @@ var createToJSONSchemaMethod = (schema, processors = {}) => (params) => {
   return finalize(ctx, schema);
 };
 var createStandardJSONSchemaMethod = (schema, io, processors = {}) => (params) => {
-  const { libraryOptions, target } = params ?? {};
-  const ctx = initializeContext({ ...libraryOptions ?? {}, target, io, processors });
+  const { libraryOptions, target: target2 } = params ?? {};
+  const ctx = initializeContext({ ...libraryOptions ?? {}, target: target2, io, processors });
   processSchema(schema, ctx);
   extractDefs(ctx, schema);
   return finalize(ctx, schema);
@@ -27541,12 +27541,12 @@ function rewriteKeyNames(ctx) {
   const rewrites = /* @__PURE__ */ new Map();
   for (const record2 of pendingRecords.get(ctx) ?? []) {
     const seen = ctx.seen.get(record2);
-    const names = (seen?.def ?? seen?.schema)?.propertyNames;
-    if (!names || names === true || rewrites.has(names))
+    const names2 = (seen?.def ?? seen?.schema)?.propertyNames;
+    if (!names2 || names2 === true || rewrites.has(names2))
       continue;
-    const rewritten = stringifyKeyNames(bySchema, names, /* @__PURE__ */ new Set());
-    if (rewritten !== names)
-      rewrites.set(names, rewritten);
+    const rewritten = stringifyKeyNames(bySchema, names2, /* @__PURE__ */ new Set());
+    if (rewritten !== names2)
+      rewrites.set(names2, rewritten);
   }
   if (!rewrites.size)
     return;
@@ -28859,8 +28859,8 @@ var ZodType2 = /* @__PURE__ */ $constructor("ZodType", (inst, def) => {
   catch(params) {
     return _catch2(this, params);
   },
-  pipe(target) {
-    return pipe(this, target);
+  pipe(target2) {
+    return pipe(this, target2);
   },
   readonly() {
     return readonly(this);
@@ -34544,7 +34544,7 @@ var Protocol = class {
           }
         };
       }
-      const cancel = (reason) => {
+      const cancel = (reason2) => {
         this._responseHandlers.delete(messageId);
         this._progressHandlers.delete(messageId);
         this._cleanupTimeout(messageId);
@@ -34553,10 +34553,10 @@ var Protocol = class {
           method: "notifications/cancelled",
           params: {
             requestId: messageId,
-            reason: String(reason)
+            reason: String(reason2)
           }
         }, { relatedRequestId, resumptionToken, onresumptiontoken }).catch((error63) => this._onerror(new Error(`Failed to send cancellation: ${error63}`)));
-        const error62 = reason instanceof McpError ? reason : new McpError(ErrorCode.RequestTimeout, String(reason));
+        const error62 = reason2 instanceof McpError ? reason2 : new McpError(ErrorCode.RequestTimeout, String(reason2));
         reject(error62);
       };
       this._responseHandlers.set(messageId, (response) => {
@@ -36674,14 +36674,14 @@ function lazyZodSchema(factory) {
   const internals = (schema) => {
     if (maskedInternals === void 0) {
       maskedInternals = new Proxy(schema._zod, {
-        get(target, prop) {
+        get(target2, prop) {
           if (prop === "processJSONSchema") {
             return void 0;
           }
-          return target[prop];
+          return target2[prop];
         },
-        has(target, prop) {
-          return prop === "processJSONSchema" ? false : Reflect.has(target, prop);
+        has(target2, prop) {
+          return prop === "processJSONSchema" ? false : Reflect.has(target2, prop);
         }
       });
     }
@@ -36717,6 +36717,181 @@ function lazyZodSchema(factory) {
   return proxy;
 }
 
+// orca/src/shared/knowledge/knowledge-recall.ts
+var phrase = lazyZodSchema(
+  () => external_exports.string().trim().min(1).max(100).refine(
+    (value) => !/[\r\n;|]/.test(value),
+    "Recall phrases cannot contain newlines, semicolons or pipes"
+  )
+);
+var knowledgeRecallContentSchema = lazyZodSchema(
+  () => external_exports.strictObject({
+    summary: external_exports.string().trim().min(1).max(500),
+    triggers: external_exports.array(phrase).max(20).default([]),
+    importance: external_exports.number().int().min(1).max(10).default(5),
+    projects: external_exports.array(external_exports.string().min(1).max(256)).max(20).default([])
+  })
+);
+var knowledgeRecallSchema = lazyZodSchema(
+  () => knowledgeRecallContentSchema.extend({
+    approved_by: external_exports.literal("owner-private"),
+    approved_at: external_exports.string().datetime()
+  })
+);
+var knowledgeRecallHitSchema = lazyZodSchema(
+  () => external_exports.strictObject({
+    id: external_exports.string().min(1).max(200),
+    summary: external_exports.string().min(1).max(500),
+    importance: external_exports.number().int().min(1).max(10)
+  })
+);
+
+// orca/src/shared/knowledge/knowledge-record.ts
+var utcTimestamp = lazyZodSchema(
+  () => external_exports.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/)
+);
+var recordId = lazyZodSchema(() => external_exports.string().min(1).max(200));
+var ids = lazyZodSchema(() => external_exports.array(recordId).max(100));
+var names = lazyZodSchema(() => external_exports.array(external_exports.string().max(200)).max(100));
+var digest = lazyZodSchema(() => external_exports.string().regex(/^[a-f0-9]{64}$/));
+var knowledgeScopeSchema = lazyZodSchema(
+  () => external_exports.discriminatedUnion("visibility", [
+    external_exports.strictObject({ visibility: external_exports.literal("private") }),
+    external_exports.strictObject({ visibility: external_exports.literal("conversation"), sessionId: external_exports.uuid() })
+  ])
+);
+var knowledgeEvidenceSchema = lazyZodSchema(
+  () => external_exports.object({
+    source: digest.optional(),
+    path: external_exports.string().min(1).max(500).optional(),
+    sha256: digest.optional(),
+    start_line: external_exports.number().int().positive().optional(),
+    end_line: external_exports.number().int().positive().optional(),
+    quote: external_exports.string().optional(),
+    attribution: external_exports.string().max(1e3).optional()
+  }).passthrough().refine((value) => value.source !== void 0 || value.path && value.sha256, {
+    message: "Evidence requires a source descriptor or a retained path and SHA-256"
+  }).refine(
+    (value) => value.end_line === void 0 || value.start_line !== void 0 && value.end_line >= value.start_line,
+    { message: "Evidence line range must have an inclusive start before its end" }
+  )
+);
+var supportedBasis = {
+  basis: lazyZodSchema(() => external_exports.string().trim().min(1).max(1e3)),
+  evidence: lazyZodSchema(() => external_exports.array(knowledgeEvidenceSchema).min(1).max(20))
+};
+var knowledgeAnnotationsSchema = lazyZodSchema(
+  () => external_exports.strictObject({
+    record_class: external_exports.enum(["production", "fixture"]).optional(),
+    source_page: recordId.optional(),
+    source_event: external_exports.boolean().optional(),
+    identity: external_exports.strictObject({
+      status: external_exports.enum(["partial", "resolved"]),
+      context: external_exports.string().trim().min(1).max(1e3),
+      candidates: external_exports.array(external_exports.strictObject({ id: recordId, ...supportedBasis })).max(10).optional()
+    }).optional(),
+    attribution_confidence: external_exports.strictObject({
+      level: external_exports.enum(["high", "medium", "low"]),
+      ...supportedBasis
+    }).optional(),
+    continuity: external_exports.array(
+      external_exports.strictObject({
+        id: recordId,
+        relation: external_exports.enum(["reaffirms", "updates", "contradicts"]),
+        ...supportedBasis
+      })
+    ).max(50).optional()
+  })
+);
+var knowledgeEnvelopeSchema = lazyZodSchema(
+  () => external_exports.object({
+    ...knowledgeAnnotationsSchema.shape,
+    format: external_exports.literal("knowledge-record-v1"),
+    id: recordId,
+    revision: external_exports.number().int().positive(),
+    kind: external_exports.enum(["page", "claim", "relationship"]),
+    title: external_exports.string().min(1),
+    recorded_at: utcTimestamp,
+    updated_at: utcTimestamp,
+    scope: knowledgeScopeSchema,
+    lifecycle: external_exports.enum(["active", "superseded", "withdrawn", "merged"]),
+    aliases: names.optional(),
+    tags: names.optional(),
+    dependencies: ids.optional(),
+    type: external_exports.string().min(1).optional(),
+    fields: external_exports.record(external_exports.string(), external_exports.unknown()).optional(),
+    claim_kind: external_exports.enum(["fact", "preference", "decision", "commitment", "event", "belief"]).optional(),
+    assertion_origin: external_exports.enum(["source", "user_belief", "agent_inference"]).optional(),
+    attribution: external_exports.string().max(1e3).optional(),
+    evidence: external_exports.array(knowledgeEvidenceSchema).optional(),
+    entities: ids.optional(),
+    subject_hint: external_exports.string().optional(),
+    occurred_at: external_exports.string().optional(),
+    claim_occurrence: external_exports.unknown().optional(),
+    owner: recordId.optional(),
+    due_at: external_exports.string().optional(),
+    valid_from: utcTimestamp.optional(),
+    valid_until: utcTimestamp.optional(),
+    expires_at: utcTimestamp.optional(),
+    from: recordId.optional(),
+    to: recordId.optional(),
+    label: external_exports.string().min(1).optional(),
+    supersedes: recordId.optional(),
+    superseded_by: recordId.optional(),
+    merged_into: recordId.optional(),
+    recall: external_exports.unknown().optional()
+  }).passthrough()
+);
+
+// orca/src/shared/knowledge/knowledge-assertion.ts
+var knowledgeRecordFenceSchema = lazyZodSchema(
+  () => external_exports.strictObject({
+    id: external_exports.string().min(1).max(200),
+    expectedRevision: external_exports.number().int().positive(),
+    expectedHash: external_exports.string().regex(/^[a-f0-9]{16,64}$/)
+  })
+);
+var envelope = () => knowledgeEnvelopeSchema.shape;
+var assertion = () => ({
+  title: lazyZodSchema(() => external_exports.string().min(1).max(200).optional()),
+  body: lazyZodSchema(() => external_exports.string().max(48e3).optional()),
+  attribution: envelope().attribution,
+  evidence: lazyZodSchema(() => external_exports.array(knowledgeEvidenceSchema).optional()),
+  aliases: envelope().aliases,
+  tags: envelope().tags,
+  dependencies: envelope().dependencies,
+  fields: envelope().fields,
+  valid_from: envelope().valid_from,
+  valid_until: envelope().valid_until,
+  expires_at: envelope().expires_at,
+  metadata: lazyZodSchema(() => external_exports.record(external_exports.string(), external_exports.unknown()).optional())
+});
+var knowledgeAssertionDraftSchema = lazyZodSchema(
+  () => external_exports.discriminatedUnion("kind", [
+    external_exports.strictObject({
+      kind: external_exports.literal("claim"),
+      ...assertion(),
+      claim_kind: envelope().claim_kind,
+      assertion_origin: envelope().assertion_origin,
+      entities: envelope().entities,
+      source_page: envelope().source_page,
+      subject_hint: envelope().subject_hint,
+      occurred_at: envelope().occurred_at,
+      claim_occurrence: envelope().claim_occurrence,
+      owner: envelope().owner,
+      due_at: envelope().due_at,
+      source_event: envelope().source_event
+    }),
+    external_exports.strictObject({
+      kind: external_exports.literal("relationship"),
+      ...assertion(),
+      from: envelope().from,
+      to: envelope().to,
+      label: envelope().label
+    })
+  ])
+);
+
 // orca/src/shared/knowledge/knowledge-source.ts
 var knowledgeSourceSchema = lazyZodSchema(
   () => external_exports.strictObject({
@@ -36726,12 +36901,216 @@ var knowledgeSourceSchema = lazyZodSchema(
   })
 );
 
+// orca/src/shared/knowledge/knowledge-save.ts
+var hash2 = lazyZodSchema(() => external_exports.string().regex(/^[a-f0-9]{16,64}$/));
+var knowledgeSavePageSchema = lazyZodSchema(
+  () => external_exports.strictObject({
+    requestId: external_exports.uuid().optional(),
+    expectedVaultId: external_exports.uuid(),
+    expectedOntologyFingerprint: external_exports.string().regex(/^[a-f0-9]{64}$/),
+    id: external_exports.string().min(1).max(200).optional(),
+    expectedRevision: external_exports.number().int().positive().optional(),
+    expectedHash: hash2.optional(),
+    title: external_exports.string().min(1).max(200).optional(),
+    type: external_exports.string().min(1).max(64).optional(),
+    body: external_exports.string().max(48e3).optional(),
+    fields: external_exports.record(external_exports.string(), external_exports.unknown()).optional(),
+    aliases: external_exports.array(external_exports.string().max(200)).max(100).optional(),
+    tags: external_exports.array(external_exports.string().max(200)).max(100).optional(),
+    dependencies: external_exports.array(external_exports.string().min(1).max(200)).max(100).optional(),
+    evidence: external_exports.array(knowledgeEvidenceSchema).optional(),
+    metadata: external_exports.record(external_exports.string(), external_exports.unknown()).optional()
+  })
+);
+
+// orca/src/shared/knowledge/knowledge-batch.ts
+var knowledgeBatchItemSchema = lazyZodSchema(() => {
+  const key = external_exports.string().regex(/^[a-z][a-z0-9_-]{0,39}$/);
+  const fence = knowledgeRecordFenceSchema.partial().shape;
+  const editFence = (value) => value.id === void 0 ? value.expectedRevision === void 0 && value.expectedHash === void 0 : value.expectedRevision !== void 0 && value.expectedHash !== void 0;
+  const page = knowledgeSavePageSchema.omit({
+    requestId: true,
+    expectedVaultId: true,
+    expectedOntologyFingerprint: true
+  });
+  const claim2 = knowledgeAssertionDraftSchema.options[0].omit({ kind: true }).extend(fence);
+  const relationship = knowledgeAssertionDraftSchema.options[1].omit({ kind: true }).extend(fence);
+  return external_exports.discriminatedUnion("kind", [
+    external_exports.strictObject({ key, kind: external_exports.literal("page"), input: page.refine(editFence) }),
+    external_exports.strictObject({ key, kind: external_exports.literal("claim"), input: claim2.refine(editFence) }),
+    external_exports.strictObject({
+      key,
+      kind: external_exports.literal("relationship"),
+      input: relationship.refine(editFence)
+    })
+  ]);
+});
+var knowledgeBatchItemsSchema = lazyZodSchema(
+  () => external_exports.array(knowledgeBatchItemSchema).min(1).max(25).refine(
+    (items) => new Set(items.map((item) => item.key)).size === items.length,
+    "Duplicate batch key"
+  ).refine(
+    (items) => new TextEncoder().encode(JSON.stringify(items)).byteLength <= 1024 * 1024,
+    "Knowledge batch exceeds 1 MiB"
+  )
+);
+
+// orca/src/shared/knowledge/knowledge-mutation.ts
+var knowledgeWriteFence = {
+  requestId: lazyZodSchema(() => external_exports.uuid()),
+  expectedVaultId: lazyZodSchema(() => external_exports.uuid()),
+  expectedOntologyFingerprint: lazyZodSchema(() => external_exports.string().regex(/^[a-f0-9]{64}$/))
+};
+var envelope2 = () => knowledgeEnvelopeSchema.shape;
+var reason = lazyZodSchema(() => external_exports.string().trim().min(1).max(2e3));
+var target = () => knowledgeRecordFenceSchema.shape;
+var knowledgeMutationSchema = lazyZodSchema(
+  () => external_exports.discriminatedUnion("operation", [
+    external_exports.strictObject({
+      operation: external_exports.literal("publish_batch"),
+      ...knowledgeWriteFence,
+      source: knowledgeSourceSchema.optional(),
+      expectedPreviousRequestId: external_exports.uuid().optional(),
+      items: knowledgeBatchItemsSchema
+    }).refine(
+      (value) => !value.expectedPreviousRequestId || Boolean(value.source),
+      "Knowledge source predecessor requires a source binding"
+    ).refine(
+      (value) => new TextEncoder().encode(JSON.stringify(value)).byteLength <= 1024 * 1024,
+      "Knowledge batch exceeds 1 MiB"
+    ),
+    external_exports.strictObject({
+      operation: external_exports.literal("extract_section"),
+      ...knowledgeWriteFence,
+      source: knowledgeRecordFenceSchema,
+      sectionStart: external_exports.number().int().nonnegative(),
+      destination: external_exports.union([
+        knowledgeRecordFenceSchema,
+        external_exports.strictObject({
+          title: external_exports.string().trim().min(1).max(200),
+          type: external_exports.string().min(1).max(64),
+          aliases: envelope2().aliases
+        })
+      ]),
+      summary: external_exports.string().trim().min(1).max(500).regex(/^[^\r\n]+$/),
+      reason,
+      evidence: external_exports.array(knowledgeEvidenceSchema).min(1).optional()
+    }),
+    external_exports.strictObject({
+      operation: external_exports.literal("annotate"),
+      ...knowledgeWriteFence,
+      ...target(),
+      reason,
+      annotations: knowledgeAnnotationsSchema.optional(),
+      entities: envelope2().entities,
+      addEvidence: external_exports.array(knowledgeEvidenceSchema).min(1).max(100).optional(),
+      aliases: external_exports.strictObject({
+        add: external_exports.array(external_exports.string().trim().min(1).max(200)).min(1).max(100).optional(),
+        remove: external_exports.array(external_exports.string().trim().min(1).max(200)).min(1).max(100).optional()
+      }).optional()
+    }).refine(
+      (value) => Object.keys(value.annotations ?? {}).length > 0 || value.entities !== void 0 || Boolean(
+        value.addEvidence?.length || value.aliases?.add?.length || value.aliases?.remove?.length
+      ),
+      "Knowledge annotation requires a metadata, entity, alias or evidence change"
+    ),
+    external_exports.strictObject({
+      operation: external_exports.literal("recall"),
+      ...knowledgeWriteFence,
+      ...target(),
+      set: knowledgeRecallContentSchema.optional(),
+      clear: external_exports.literal(true).optional()
+    }).refine(
+      (input2) => Boolean(input2.set) !== Boolean(input2.clear),
+      "Recall requires exactly one of set or clear"
+    ),
+    external_exports.strictObject({
+      operation: external_exports.literal("edit_body"),
+      ...knowledgeWriteFence,
+      ...target(),
+      start: external_exports.number().int().nonnegative(),
+      end: external_exports.number().int().nonnegative(),
+      replacement: external_exports.string().max(48e3)
+    }),
+    external_exports.strictObject({
+      operation: external_exports.literal("create_claim"),
+      ...knowledgeWriteFence,
+      input: knowledgeAssertionDraftSchema
+    }),
+    external_exports.strictObject({
+      operation: external_exports.literal("create_relationship"),
+      ...knowledgeWriteFence,
+      input: knowledgeAssertionDraftSchema
+    }),
+    external_exports.strictObject({
+      operation: external_exports.literal("correct"),
+      ...knowledgeWriteFence,
+      ...target(),
+      reason,
+      replacement: knowledgeAssertionDraftSchema
+    }),
+    external_exports.strictObject({
+      operation: external_exports.literal("withdraw"),
+      ...knowledgeWriteFence,
+      ...target(),
+      reason
+    }),
+    external_exports.strictObject({
+      operation: external_exports.literal("supersede"),
+      ...knowledgeWriteFence,
+      targets: external_exports.array(knowledgeRecordFenceSchema).min(1).max(25),
+      by: knowledgeRecordFenceSchema,
+      reason,
+      undo: external_exports.boolean().default(false),
+      undoOfRequestId: external_exports.uuid().optional()
+    }),
+    external_exports.strictObject({
+      operation: external_exports.literal("merge"),
+      ...knowledgeWriteFence,
+      absorbed: knowledgeRecordFenceSchema,
+      survivor: knowledgeRecordFenceSchema,
+      reason,
+      body: external_exports.string().max(48e3).optional(),
+      undo: external_exports.boolean().default(false),
+      undoOfRequestId: external_exports.uuid().optional()
+    })
+  ])
+);
+
+// orca/src/shared/knowledge/knowledge-recovery.ts
+var digest2 = lazyZodSchema(() => external_exports.string().regex(/^[a-f0-9]{16,64}$/));
+var knowledgeRecoverySchema = lazyZodSchema(
+  () => external_exports.discriminatedUnion("operation", [
+    external_exports.strictObject({
+      operation: external_exports.literal("history"),
+      id: external_exports.string().min(1).max(200).optional(),
+      limit: external_exports.number().int().min(1).max(50).default(20),
+      beforeSequence: external_exports.number().int().positive().optional(),
+      snapshotSequence: external_exports.number().int().nonnegative().optional()
+    }),
+    external_exports.strictObject({
+      operation: external_exports.literal("mutation"),
+      requestId: external_exports.uuid(),
+      view: external_exports.enum(["receipt", "before", "proposed", "displaced"]).default("receipt"),
+      recordId: external_exports.string().min(1).max(200).optional(),
+      offset: external_exports.number().int().nonnegative().default(0),
+      maxBytes: external_exports.number().int().min(1).max(12288).default(8192),
+      expectedHash: digest2.optional()
+    }),
+    external_exports.strictObject({
+      operation: external_exports.literal("resume"),
+      requestId: external_exports.uuid(),
+      expectedVaultId: external_exports.uuid()
+    })
+  ])
+);
+
 // orca/src/shared/knowledge/knowledge-temporal.ts
 var KNOWLEDGE_TIME_FIELDS = ["occurred_at", "recorded_at", "updated_at", "due_at"];
 
 // orca/src/shared/knowledge/knowledge-verification.ts
 var id = lazyZodSchema(() => external_exports.string().min(1).max(200));
-var ids = lazyZodSchema(() => external_exports.array(id).max(100));
+var ids2 = lazyZodSchema(() => external_exports.array(id).max(100));
 var knowledgeVerificationRecordsSchema = lazyZodSchema(
   () => external_exports.array(
     external_exports.strictObject({
@@ -36745,8 +37124,8 @@ var knowledgeVerificationRecordsSchema = lazyZodSchema(
       from: id.nullable().optional(),
       to: id.nullable().optional(),
       label: external_exports.string().min(1).max(200).nullable().optional(),
-      expectedEntities: ids.optional(),
-      expectedDependencies: ids.optional(),
+      expectedEntities: ids2.optional(),
+      expectedDependencies: ids2.optional(),
       expectedLinks: external_exports.array(external_exports.strictObject({ id, href: external_exports.string().min(1).max(1e3).optional() })).max(100).optional()
     })
   ).min(1).max(100).refine((records) => new Set(records.map((record2) => record2.id)).size === records.length, {
@@ -36897,25 +37276,29 @@ async function main() {
       instructions: "Before planning a coding change, search for relevant prior decisions and worked examples. Read the best result and verify its evidence against the current repository before acting."
     }
   );
+  const respond = async (run, publication = false) => {
+    try {
+      const value = await run();
+      return {
+        ...publication ? { isError: value.state !== "published" } : {},
+        content: [{ type: "text", text: JSON.stringify(value) }]
+      };
+    } catch (error62) {
+      return {
+        isError: true,
+        content: [
+          { type: "text", text: error62 instanceof Error ? error62.message : String(error62) }
+        ]
+      };
+    }
+  };
   const tool = (name, description, inputSchema, operation) => server.registerTool(
     name,
     { description, inputSchema, annotations: { readOnlyHint: true } },
-    async (input2, { signal }) => {
-      try {
-        const result = await store.query({ ...input2, operation }, signal);
-        return { content: [{ type: "text", text: JSON.stringify(result) }] };
-      } catch (error62) {
-        return {
-          isError: true,
-          content: [
-            { type: "text", text: error62 instanceof Error ? error62.message : String(error62) }
-          ]
-        };
-      }
-    }
+    (input2, { signal }) => respond(() => store.query({ ...input2, operation }, signal))
   );
   const id2 = external_exports.string().min(1).max(200);
-  const hash2 = external_exports.string().regex(/^[a-f0-9]{16,64}$/);
+  const hash3 = external_exports.string().regex(/^[a-f0-9]{16,64}$/);
   const queryTool = (operation, name, description, limits = {}) => {
     const schema = knowledgeQuerySchema.options.find(
       (option) => option.shape.operation.value === operation
@@ -36974,29 +37357,54 @@ async function main() {
     body: external_exports.string().trim().min(1).max(48e3),
     id: id2.optional(),
     expectedRevision: external_exports.number().int().positive().optional(),
-    expectedHash: hash2.optional()
+    expectedHash: hash3.optional()
   });
+  const writeAnnotations = { readOnlyHint: false, destructiveHint: false, idempotentHint: true };
   server.registerTool(
     "knowledge_save_page",
     {
       description: "Save a Knowledge page when enabled by the owner. For edits, pass the ID, revision and hash from a prior read. Save decisions or analysis as pages, not as verified claims. Do not save secrets.",
       inputSchema: page,
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true }
+      annotations: writeAnnotations
     },
-    async (input2, { signal }) => {
-      try {
-        const receipt = await store.savePage(input2, signal);
-        return {
-          isError: receipt.state !== "published",
-          content: [{ type: "text", text: JSON.stringify(receipt) }]
-        };
-      } catch (error62) {
-        return {
-          isError: true,
-          content: [{ type: "text", text: error62 instanceof Error ? error62.message : String(error62) }]
-        };
-      }
-    }
+    (input2, { signal }) => respond(() => store.savePage(input2, signal), true)
+  );
+  const history = knowledgeRecoverySchema.options.find(
+    (option) => option.shape.operation.value === "history"
+  );
+  if (!history) {
+    throw new Error("Missing Knowledge history schema");
+  }
+  const { operation: _historyOperation, ...historyFields } = history.shape;
+  server.registerTool(
+    "knowledge_history",
+    {
+      description: "Inspect durable publication history for a record. Continue with nextBeforeSequence and the same snapshotSequence.",
+      inputSchema: external_exports.strictObject(historyFields),
+      annotations: { readOnlyHint: true }
+    },
+    (input2, { signal }) => respond(() => store.history(input2, signal))
+  );
+  const edit = knowledgeMutationSchema.options.find(
+    (option) => option.shape.operation.value === "edit_body"
+  );
+  if (!edit) {
+    throw new Error("Missing Knowledge edit_body schema");
+  }
+  const {
+    operation: _editOperation,
+    expectedVaultId: _vault,
+    expectedOntologyFingerprint: _ontology,
+    ...editFields
+  } = edit.shape;
+  server.registerTool(
+    "knowledge_edit_body",
+    {
+      description: "Replace a UTF-16 [start,end) range of a current page without changing its title or metadata. Use the ID, revision and hash from a prior read.",
+      inputSchema: external_exports.strictObject(editFields),
+      annotations: writeAnnotations
+    },
+    (input2, { signal }) => respond(() => store.editBody(input2, signal), true)
   );
   const transport = new StdioServerTransport();
   transport.onclose = () => {

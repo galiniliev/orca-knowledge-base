@@ -116,10 +116,11 @@ try {
     id: page.id,
     expectedRevision: page.revision,
     expectedHash: page.hash,
-    title: note.title,
-    body: "Water weekly in spring.",
+    start: 0,
+    end: "Use drip irrigation".length,
+    replacement: "Water weekly",
   };
-  const revised = result(await save(b, revision));
+  const revised = await call("knowledge_edit_body", revision);
   assert.equal(revised.items[0].revision, 2);
   assert.equal(git("rev-list", "--count", "HEAD"), "2");
   assert.match(git("show", `HEAD~1:private/projects/community-garden.md`), /Use drip irrigation/);
@@ -127,10 +128,25 @@ try {
     git("show", "HEAD:private/projects/community-garden.md"),
     new RegExp(`writtenByAgentId: ${otherBotId}`),
   );
-  assert.equal(result(await read(a, page.id)).record.body.trim(), revision.body);
+  const edited = result(await read(a, page.id)).record;
+  assert.equal(edited.title, note.title);
+  assert.equal(edited.body.trim(), "Water weekly in spring.");
+  const history = await call("knowledge_history", { id: page.id });
+  assert.deepEqual(
+    history.receipts.map(({ agentId, operation }) => [agentId, operation]),
+    [
+      [otherBotId, "edit_body"],
+      [botId, "save_page"],
+    ],
+  );
   assert.match(
-    (await save(b, { ...revision, requestId: randomUUID() })).content[0].text,
-    /Stale Knowledge page/,
+    (
+      await a.callTool({
+        name: "knowledge_edit_body",
+        arguments: { ...revision, requestId: randomUUID() },
+      })
+    ).content[0].text,
+    /unavailable or changed/,
   );
   const disabled = await configure(folder, enabled.revision, false);
   assert.match(
