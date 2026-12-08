@@ -50,11 +50,14 @@ try {
   const stamp = { vaultId, revision: resaved.revision };
   await deactivate();
   activate({ panels: { handle: (name, handler) => handlers.set(name, handler) } });
-  const listed = await request("files", { ...stamp, offset: 0 });
-  assert.deepEqual(
-    listed.records.map(({ path }) => path),
-    ["private/page.md"],
-  );
+  assert.deepEqual(await request("files", { ...stamp, directory: "" }), [
+    { path: "private", folder: true },
+  ]);
+  assert.deepEqual(await request("files", { ...stamp, directory: "private" }), [
+    { path: "private/page.md", folder: false },
+  ]);
+  await assert.rejects(request("files", { ...stamp, directory: "private/artifacts" }));
+  await assert.rejects(request("files", { ...stamp, directory: "", revision: stamp.revision + 1 }));
   assert.equal(
     (await request("filePreview", { ...stamp, id: "private/page.md" })).record.body,
     managed,

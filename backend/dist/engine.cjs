@@ -1622,7 +1622,7 @@ var require_identity = __commonJS({
     var SEQ = /* @__PURE__ */ Symbol.for("yaml.seq");
     var NODE_TYPE = /* @__PURE__ */ Symbol.for("yaml.node.type");
     var isAlias = (node2) => !!node2 && typeof node2 === "object" && node2[NODE_TYPE] === ALIAS;
-    var isDocument2 = (node2) => !!node2 && typeof node2 === "object" && node2[NODE_TYPE] === DOC;
+    var isDocument = (node2) => !!node2 && typeof node2 === "object" && node2[NODE_TYPE] === DOC;
     var isMap = (node2) => !!node2 && typeof node2 === "object" && node2[NODE_TYPE] === MAP;
     var isPair = (node2) => !!node2 && typeof node2 === "object" && node2[NODE_TYPE] === PAIR;
     var isScalar = (node2) => !!node2 && typeof node2 === "object" && node2[NODE_TYPE] === SCALAR;
@@ -1658,7 +1658,7 @@ var require_identity = __commonJS({
     exports2.hasAnchor = hasAnchor;
     exports2.isAlias = isAlias;
     exports2.isCollection = isCollection;
-    exports2.isDocument = isDocument2;
+    exports2.isDocument = isDocument;
     exports2.isMap = isMap;
     exports2.isNode = isNode;
     exports2.isPair = isPair;
@@ -41401,12 +41401,9 @@ var KnowledgeRegistry = class _KnowledgeRegistry {
 };
 
 // backend/src/knowledge-folder-browser.ts
-var import_node_crypto14 = require("node:crypto");
 var import_promises16 = require("node:fs/promises");
 var import_node_path28 = require("node:path");
-var maxEntries = 1e4;
-var maxDepth = 8;
-var maxResults = 200;
+var maxDepth = 16;
 var maxPreviewBytes = 256 * 1024;
 function hiddenPartition(path, browseOnly) {
   const [root, child] = path.toLowerCase().split("/", 2);
@@ -41416,12 +41413,12 @@ var textFile = /\.(?:md|markdown|txt)$/i;
 function visibleName(name2) {
   return Boolean(name2) && !name2.startsWith(".") && !/[. ]$|[\\:\x00-\x1f\x7f]/.test(name2);
 }
-function isDocument(path, browseOnly) {
-  if (typeof path !== "string" || path.length > 512 || !textFile.test(path)) {
+function isVisiblePath(path, browseOnly) {
+  if (typeof path !== "string" || path.length > 512) {
     return false;
   }
   const parts = path.split("/");
-  return parts.length <= maxDepth + 1 && parts.every(visibleName) && !hiddenPartition(path, browseOnly);
+  return parts.length <= maxDepth && parts.every(visibleName) && !hiddenPartition(path, browseOnly);
 }
 async function assertBrowseVault(root, vaultId) {
   const manifest = JSON.parse(
@@ -41432,66 +41429,35 @@ async function assertBrowseVault(root, vaultId) {
   }
 }
 async function listFolderDocuments(root, input2, signal, browseOnly = false) {
-  if (!Number.isSafeInteger(input2.offset) || input2.offset < 0) {
-    throw new Error("Invalid Knowledge file offset");
+  const { directory: directory2 } = input2;
+  if (directory2 !== "" && !isVisiblePath(directory2, browseOnly)) {
+    throw new Error("Only visible Knowledge folders can be browsed");
   }
-  const paths = [];
-  const term = input2.query?.trim().toLowerCase();
-  let visited = 0;
-  let complete = true;
-  const walk = async (prefix, depth2) => {
-    const directory2 = (0, import_node_path28.dirname)(await checkedKnowledgePath(root, `${prefix}_`));
-    const before = await (0, import_promises16.lstat)(directory2, { bigint: true });
-    for await (const entry of await (0, import_promises16.opendir)(directory2)) {
-      signal.throwIfAborted();
-      if (++visited > maxEntries) {
-        complete = false;
-        break;
-      }
-      const path = prefix + entry.name;
-      if (!visibleName(entry.name) || hiddenPartition(path, browseOnly)) {
-        continue;
-      }
-      if (entry.isDirectory() && depth2 < maxDepth) {
-        await walk(`${path}/`, depth2 + 1);
-        if (visited > maxEntries) {
-          break;
-        }
-      } else if (entry.isDirectory()) {
-        complete = false;
-      } else if (entry.isFile() && isDocument(path, browseOnly) && (!term || path.toLowerCase().includes(term))) {
-        paths.push(path);
-      }
+  const prefix = directory2 ? `${directory2}/` : "";
+  const checkedDirectory = async () => (0, import_node_path28.dirname)(await checkedKnowledgePath(root, `${prefix}_`));
+  const path = await checkedDirectory();
+  const before = await (0, import_promises16.lstat)(path, { bigint: true });
+  const entries2 = [];
+  for await (const entry of await (0, import_promises16.opendir)(path)) {
+    signal.throwIfAborted();
+    const relative2 = prefix + entry.name;
+    if (!isVisiblePath(relative2, browseOnly)) {
+      continue;
     }
-    const after = await (0, import_promises16.lstat)((0, import_node_path28.dirname)(await checkedKnowledgePath(root, `${prefix}_`)), {
-      bigint: true
-    });
-    if (before.dev !== after.dev || before.ino !== after.ino) {
-      throw new Error("Knowledge directory changed during browse; refresh and try again");
+    if (entry.isDirectory() || entry.isFile() && textFile.test(relative2)) {
+      entries2.push({ path: relative2, folder: entry.isDirectory() });
     }
-  };
-  await walk("", 0);
-  paths.sort();
-  if (paths.length > maxResults) {
-    paths.length = maxResults;
-    complete = false;
   }
-  const hash3 = (0, import_node_crypto14.createHash)("sha256").update(JSON.stringify(paths)).digest("hex");
-  if (input2.snapshot && input2.snapshot !== hash3) {
-    throw new Error("Knowledge catalog snapshot changed; restart paging");
+  const after = await (0, import_promises16.lstat)(await checkedDirectory(), { bigint: true });
+  if (before.dev !== after.dev || before.ino !== after.ino) {
+    throw new Error("Knowledge directory changed during browse; refresh and try again");
   }
-  const page = paths.slice(input2.offset, input2.offset + 50);
-  const end = input2.offset + page.length;
-  return {
-    records: page.map((path) => ({ id: path, hash: "", path, title: "" })),
-    nextOffset: end < paths.length ? end : null,
-    snapshot: hash3,
-    total: paths.length,
-    coverage: { complete }
-  };
+  return entries2.sort(
+    (a, b2) => Number(b2.folder) - Number(a.folder) || a.path.localeCompare(b2.path)
+  );
 }
 async function previewFolderDocument(root, path, browseOnly = false) {
-  if (!isDocument(path, browseOnly)) {
+  if (!isVisiblePath(path, browseOnly) || !textFile.test(path)) {
     throw new Error("Only visible Markdown and text files can be previewed");
   }
   const bytes = await readKnowledgeFile(root, path, maxPreviewBytes);

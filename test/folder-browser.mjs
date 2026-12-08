@@ -15,11 +15,16 @@ try {
   await symlink(fixture, join(root, "linked"), "junction");
 
   const browser = engine.listFolderDocuments;
-  const { records } = await browser(root, { offset: 0 }, new AbortController().signal);
-  assert.deepEqual(
-    records.map(({ path }) => path),
-    ["guides/setup.md"],
-  );
+  const signal = new AbortController().signal;
+  assert.deepEqual(await browser(root, { directory: "" }, signal), [
+    { path: "guides", folder: true },
+  ]);
+  assert.deepEqual(await browser(root, { directory: "guides" }, signal), [
+    { path: "guides/setup.md", folder: false },
+  ]);
+  for (const directory of ["..", "linked", "private", "private.", "guides/../linked"]) {
+    await assert.rejects(browser(root, { directory }, signal));
+  }
   const preview = (path) => engine.previewFolderDocument(root, path);
   assert.equal((await preview("guides/setup.md")).record.body, "existing document");
   for (const path of [

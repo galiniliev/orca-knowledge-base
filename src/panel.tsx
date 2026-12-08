@@ -1,4 +1,4 @@
-import { knowledgeFileTree } from "./file-tree";
+import { folderTree, knowledgeFileTree } from "./file-tree";
 import {
   Button,
   Callout,
@@ -28,6 +28,7 @@ import {
   changeSection,
   binding,
   create,
+  directories,
   error,
   files,
   folder,
@@ -38,6 +39,7 @@ import {
   selectedFile,
   expandedFolders,
   selectFile,
+  toggleDirectory,
   toggleFolder,
   refresh,
   preview,
@@ -112,8 +114,7 @@ function Configure() {
 }
 
 function Browse({ records = false }: { records?: boolean }) {
-  const itemType = records ? "records" : "files";
-  const searchLabel = records ? "Search records" : "Filter files by name";
+  const searchLabel = "Search records";
   const selected = read(binding);
   if (!selected && read(busy)) {
     return <Text muted>Loading Knowledge…</Text>;
@@ -148,6 +149,13 @@ function Browse({ records = false }: { records?: boolean }) {
       />
     );
   }
+  const activateFile = ({ key }: { key: string }) => {
+    if (key.startsWith("folder:/")) {
+      toggleDirectory(key, true);
+    } else {
+      void selectFile(key);
+    }
+  };
   return (
     <Stack gap="md">
       <Text muted size="xs">
@@ -158,77 +166,88 @@ function Browse({ records = false }: { records?: boolean }) {
           Existing vault · agent tools off
         </Text>
       ) : null}
-      <Row gap="xs">
-        <Input
-          label={searchLabel}
-          labelHidden
-          placeholder={searchLabel}
-          value={read(query)}
-          onChange={(value) => set(query, value)}
-          onSubmit={() => void browse()}
-        />
-        <IconButton
-          icon="search"
-          label={searchLabel}
-          onPress={() => void browse()}
-          disabled={read(busy)}
-        />
-      </Row>
-      {read(notice) ? (
-        <Text muted size="xs">
-          {read(notice)}
-        </Text>
-      ) : null}
-      {read(incomplete) ? (
-        <Callout
-          tone="warning"
-          title={records ? "Some records need attention" : "Folder listing is partial"}
-          icon="warning"
-        >
-          <Text>
-            {records
-              ? "Some files are invalid or withheld. Review the folder’s validation issues before relying on a search miss."
-              : "This view is limited to 200 matches and skips very deep folders. Filter by name to narrow the list."}
-          </Text>
-        </Callout>
-      ) : null}
-      <Text muted size="xs">
-        {read(files).length} of {read(total)} {itemType} · read-only
-      </Text>
-      {read(files).length ? (
-        <Tree
-          label={records ? "Knowledge records" : "Knowledge files"}
-          items={knowledgeFileTree(read(files))}
-          selected={read(selectedFile)}
-          expanded={read(expandedFolders)}
-          onToggle={({ key, expanded }) => toggleFolder(key, expanded)}
-          onSelect={({ key }) => void selectFile(key)}
-          onAction={({ key }) => void selectFile(key)}
-        />
-      ) : read(busy) ? (
-        <Text muted>Loading {itemType}…</Text>
+      {!records ? (
+        <>
+          {read(directories).get("")?.length ? (
+            <Tree
+              label="Knowledge files"
+              items={folderTree(read(directories), read(expandedFolders))}
+              selected={read(selectedFile)}
+              expanded={read(expandedFolders)}
+              onToggle={({ key, expanded }) => toggleDirectory(key, expanded)}
+              onSelect={activateFile}
+              onAction={activateFile}
+            />
+          ) : read(busy) ? (
+            <Text muted>Loading files…</Text>
+          ) : read(directories).has("") ? (
+            <EmptyState
+              icon="book"
+              title="No files or folders"
+              description="Browse shows visible folders and Markdown or text files."
+            />
+          ) : null}
+        </>
       ) : (
-        <EmptyState
-          icon="book"
-          title={
-            read(query).trim()
-              ? `No matching ${itemType}`
-              : records
-                ? "No saved records yet"
-                : "No Markdown or text files"
-          }
-          description={
-            records
-              ? "Pages saved through Knowledge appear here."
-              : "Browse shows .md, .markdown, and .txt files. Pages saved through Knowledge are under Records."
-          }
-        />
+        <>
+          <Row gap="xs">
+            <Input
+              label={searchLabel}
+              labelHidden
+              placeholder={searchLabel}
+              value={read(query)}
+              onChange={(value) => set(query, value)}
+              onSubmit={() => void browse()}
+            />
+            <IconButton
+              icon="search"
+              label={searchLabel}
+              onPress={() => void browse()}
+              disabled={read(busy)}
+            />
+          </Row>
+          {read(notice) ? (
+            <Text muted size="xs">
+              {read(notice)}
+            </Text>
+          ) : null}
+          {read(incomplete) ? (
+            <Callout tone="warning" title="Some records need attention" icon="warning">
+              <Text>
+                Some files are invalid or withheld. Review the folder’s validation issues before
+                relying on a search miss.
+              </Text>
+            </Callout>
+          ) : null}
+          <Text muted size="xs">
+            {read(files).length} of {read(total)} records · read-only
+          </Text>
+          {read(files).length ? (
+            <Tree
+              label="Knowledge records"
+              items={knowledgeFileTree(read(files))}
+              selected={read(selectedFile)}
+              expanded={read(expandedFolders)}
+              onToggle={({ key, expanded }) => toggleFolder(key, expanded)}
+              onSelect={({ key }) => void selectFile(key)}
+              onAction={({ key }) => void selectFile(key)}
+            />
+          ) : read(busy) ? (
+            <Text muted>Loading records…</Text>
+          ) : (
+            <EmptyState
+              icon="book"
+              title={read(query).trim() ? "No matching records" : "No saved records yet"}
+              description="Pages saved through Knowledge appear here."
+            />
+          )}
+          {read(nextOffset) !== null ? (
+            <Button variant="outline" onPress={() => void browse(true)} disabled={read(busy)}>
+              Load more records
+            </Button>
+          ) : null}
+        </>
       )}
-      {read(nextOffset) !== null ? (
-        <Button variant="outline" onPress={() => void browse(true)} disabled={read(busy)}>
-          Load more files
-        </Button>
-      ) : null}
       <Preview />
     </Stack>
   );

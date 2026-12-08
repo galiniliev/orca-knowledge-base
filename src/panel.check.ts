@@ -48,14 +48,10 @@ export default defineCheck({
   "configured folder": {
     requests: {
       "knowledge.binding": binding,
-      "knowledge.files": {
-        ...records,
-        records: [
-          { id: "README.md", path: "README.md", hash: "", title: "" },
-          { id: "guides/setup.md", path: "guides/setup.md", hash: "", title: "" },
-        ],
-        total: 2,
-      },
+      "knowledge.files": [
+        { path: "guides", folder: true },
+        { path: "README.md", folder: false },
+      ],
     },
   },
   "saved records": {

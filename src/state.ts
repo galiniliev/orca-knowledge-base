@@ -1,4 +1,5 @@
 import { atom, plugin, read, set } from "orca";
+import { fitsSidebarTree, folderKey, folderTree, type FolderEntry } from "./file-tree";
 
 type Binding = {
   vaultId: string;
@@ -25,7 +26,10 @@ declare module "orca" {
       };
       output: Binding;
     };
-    "knowledge.files": { input: BrowseInput & BindingStamp; output: unknown };
+    "knowledge.files": {
+      input: Scope & BindingStamp & { directory: string };
+      output: FolderEntry[];
+    };
     "knowledge.filePreview": { input: Scope & BindingStamp & { id: string }; output: unknown };
     "knowledge.browse": { input: BrowseInput; output: unknown };
     "knowledge.preview": {
@@ -81,6 +85,8 @@ export const notice = atom<string | null>(null);
 export const incomplete = atom(false);
 export const busy = atom(false);
 export const files = atom<FileRow[]>([]);
+export const directories = atom<ReadonlyMap<string, FolderEntry[]>>(new Map());
+const pendingDirectories = new Map<string, symbol>();
 export const selectedFile = atom("");
 export const preview = atom<{
   title: string;
@@ -133,6 +139,8 @@ export async function refresh(): Promise<void> {
   set(binding, null);
   set(botDraft, read(botScope));
   set(files, []);
+  set(directories, new Map());
+  pendingDirectories.clear();
   set(selectedFile, "");
   set(preview, null);
   ++previewSequence;
@@ -155,8 +163,12 @@ export async function refresh(): Promise<void> {
     set(snapshot, null);
     set(nextOffset, null);
     set(total, 0);
-    if (result?.state === "ready" && read(section) !== "configure") {
-      await browse(false, current);
+    if (result?.state === "ready") {
+      if (read(section) === "browse") {
+        await loadDirectory("");
+      } else if (read(section) === "records") {
+        await browse(false, current);
+      }
     }
   } catch (reason) {
     if (current === sequence) {
@@ -212,9 +224,52 @@ export async function connect(): Promise<void> {
   }
 }
 
+async function loadDirectory(directory: string): Promise<void> {
+  const selected = read(binding);
+  if (selected?.state !== "ready" || pendingDirectories.has(directory)) {
+    return;
+  }
+  const generation = sequence;
+  const token = Symbol();
+  pendingDirectories.set(directory, token);
+  set(error, null);
+  try {
+    const entries = await plugin.request("knowledge.files", {
+      ...scope(),
+      vaultId: selected.vaultId,
+      revision: selected.revision,
+      directory,
+    });
+    const expanded = read(expandedFolders);
+    if (generation === sequence && (!directory || expanded.includes(folderKey(directory)))) {
+      const next = new Map(read(directories)).set(directory, entries);
+      if (!fitsSidebarTree(folderTree(next, expanded))) {
+        throw new Error(
+          directory
+            ? "This folder is too large to show with the current branches. Collapse other folders and try again."
+            : "This folder is too large for Orca’s sidebar tree.",
+        );
+      }
+      set(directories, next);
+    }
+  } catch (reason) {
+    if (generation === sequence) {
+      set(
+        expandedFolders,
+        read(expandedFolders).filter((key) => key !== folderKey(directory)),
+      );
+      fail(reason);
+    }
+  } finally {
+    if (pendingDirectories.get(directory) === token) {
+      pendingDirectories.delete(directory);
+    }
+  }
+}
+
 export async function browse(append = false, current = sequence): Promise<void> {
   const selected = read(binding);
-  if (selected?.state !== "ready" || (selected.browseOnly && read(section) === "records")) {
+  if (selected?.state !== "ready" || selected.browseOnly || read(section) !== "records") {
     return;
   }
   const request = ++requestSequence;
@@ -224,7 +279,6 @@ export async function browse(append = false, current = sequence): Promise<void> 
     const term = read(query).trim();
     let replace = !append || term !== listedQuery;
     let updated = false;
-    const records = read(section) === "records";
     const load = (offset: number, observedSnapshot?: string) => {
       const data = {
         ...scope(),
@@ -233,13 +287,7 @@ export async function browse(append = false, current = sequence): Promise<void> 
         offset,
         ...(observedSnapshot ? { snapshot: observedSnapshot } : {}),
       };
-      return records
-        ? plugin.request("knowledge.browse", data)
-        : plugin.request("knowledge.files", {
-            ...data,
-            vaultId: selected.vaultId,
-            revision: selected.revision,
-          });
+      return plugin.request("knowledge.browse", data);
     };
     let response: unknown;
     try {
@@ -310,7 +358,14 @@ export async function browse(append = false, current = sequence): Promise<void> 
 }
 
 export async function selectFile(key: string, append = false): Promise<void> {
-  const item = read(files).find((file) => file.id === key);
+  const records = read(section) === "records";
+  const item = records
+    ? read(files).find((file) => file.id === key)
+    : [...read(directories).values()].some((entries) =>
+          entries.some((entry) => !entry.folder && entry.path === key),
+        )
+      ? { id: key, hash: "", title: key.split("/").at(-1) ?? key, path: key }
+      : null;
   const selected = read(binding);
   if (!item || !selected) {
     return;
@@ -327,7 +382,7 @@ export async function selectFile(key: string, append = false): Promise<void> {
   set(error, null);
   try {
     const result = object(
-      read(section) === "records"
+      records
         ? await plugin.request("knowledge.preview", {
             ...scope(),
             id: item.id,
@@ -365,4 +420,29 @@ export function toggleFolder(key: string, expanded: boolean): void {
     next.delete(key);
   }
   set(expandedFolders, [...next]);
+}
+
+export function toggleDirectory(key: string, expanded: boolean): void {
+  if (!key.startsWith("folder:/")) {
+    return;
+  }
+  if (!expanded) {
+    set(
+      expandedFolders,
+      read(expandedFolders).filter((item) => item !== key && !item.startsWith(`${key}/`)),
+    );
+    return;
+  }
+  const directory = key.slice("folder:/".length);
+  const all = read(directories);
+  const open = [...new Set([...read(expandedFolders), key])];
+  if (all.has(directory) && !fitsSidebarTree(folderTree(all, open))) {
+    set(error, "Orca’s sidebar tree is full. Collapse another folder and try again.");
+    return;
+  }
+  set(error, null);
+  set(expandedFolders, open);
+  if (!all.has(directory)) {
+    void loadDirectory(directory);
+  }
 }
