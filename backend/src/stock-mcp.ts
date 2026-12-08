@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { isAbsolute } from "node:path";
+import { knowledgeQuerySchema } from "orca-build:src/shared/knowledge/knowledge-query";
 
 const { createStockStore } = require("./stock-store.cjs");
 
@@ -44,44 +45,71 @@ async function main() {
         }
       },
     );
-  const offset = z.number().int().nonnegative().optional();
-  const hash = z.string().regex(/^[a-f0-9]{16,64}$/);
   const id = z.string().min(1).max(200);
-  tool(
+  const hash = z.string().regex(/^[a-f0-9]{16,64}$/);
+
+  const queryTool = (
+    operation:
+      | "lookup"
+      | "grep"
+      | "records"
+      | "record"
+      | "connections"
+      | "evidence_read"
+      | "timeline",
+    name: string,
+    description: string,
+    limits: z.ZodRawShape = {},
+  ) => {
+    const schema = knowledgeQuerySchema.options.find(
+      (option) => option.shape.operation.value === operation,
+    );
+    if (!schema) {
+      throw new Error(`Missing Knowledge query schema: ${operation}`);
+    }
+    const { operation: _operation, ...fields } = schema.shape;
+    tool(name, description, { ...fields, ...limits }, operation);
+  };
+  const limit = z.number().int().min(1).max(15).default(10);
+  queryTool(
+    "grep",
     "knowledge_search",
     "Find Knowledge records by keyword. Use the returned snapshot when requesting another page.",
-    {
-      query: z.string().min(1).max(500),
-      limit: z.number().int().min(1).max(15).default(10),
-      offset,
-      snapshot: z
-        .string()
-        .regex(/^[a-f0-9]{64}$/)
-        .optional(),
-    },
-    "grep",
+    { limit },
   );
-  tool(
+  queryTool(
+    "lookup",
+    "knowledge_lookup",
+    "Resolve an exact record ID, full title, or alias. Check for ambiguity before choosing a record.",
+  );
+  queryTool(
+    "records",
+    "knowledge_records",
+    "List records with filters and pagination. Check coverage and continue with the returned snapshot before concluding that a record is absent.",
+    { limit },
+  );
+  queryTool(
+    "record",
     "knowledge_read",
     "Read a record and its evidence references. Continue at nextOffset using the returned hash.",
-    {
-      id,
-      expectedHash: hash.optional(),
-      offset,
-      maxChars: z.number().int().min(1).max(3000).default(3000),
-    },
-    "record",
+    { maxChars: z.number().int().min(1).max(3000).default(3000) },
   );
-  tool(
+  queryTool(
+    "connections",
+    "knowledge_connections",
+    "List explicit relationships, claims, links, or backlinks for a record ID.",
+    { limit },
+  );
+  queryTool(
+    "timeline",
+    "knowledge_timeline",
+    "Find records by structured dates. Use YYYY-MM-DD or an ISO timestamp with timezone; prose dates do not count.",
+    { limit },
+  );
+  queryTool(
+    "evidence_read",
     "knowledge_evidence",
     "Read a verified passage from a record’s retained evidence.",
-    {
-      id,
-      expectedHash: hash,
-      evidenceIndex: z.number().int().nonnegative(),
-      offset,
-    },
-    "evidence_read",
   );
   const page = z.strictObject({
     requestId: z.uuid().describe("Generate once and reuse only when retrying the same save."),
