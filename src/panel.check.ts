@@ -61,6 +61,9 @@ export default defineCheck({
   },
   "configure folder": {
     persisted: { plugin: {}, workspace: { section: "configure" } },
-    requests: { "knowledge.binding": null },
+    requests: {
+      "knowledge.binding": null,
+      "knowledge.bots": [{ id: "seeded-bot", name: "Fixture bot" }],
+    },
   },
 });

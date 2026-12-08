@@ -9,6 +9,13 @@ type Binding = {
   writesEnabled: boolean;
   browseOnly?: true;
 };
+type LocalBot = { id: string; name: string };
+type FolderListing = {
+  directory: string;
+  parent: string | null;
+  folders: { path: string; name: string }[];
+  more: boolean;
+};
 type Scope = { botId?: string };
 type BindingStamp = Pick<Binding, "vaultId" | "revision">;
 type WorkspaceLink = { id: string; name: string };
@@ -16,6 +23,8 @@ type BrowseInput = Scope & { query?: string; limit: number; offset: number; snap
 
 declare module "orca" {
   interface PluginRequests {
+    "knowledge.bots": { input: null; output: LocalBot[] };
+    "knowledge.folders": { input: { path: string }; output: FolderListing };
     "knowledge.binding": { input: Scope | null; output: Binding | null };
     "knowledge.configure": {
       input: Scope & {
@@ -55,23 +64,50 @@ export const binding = atom<Binding | null>(null);
 export const folder = atom("");
 export const workspaceLink = atom<WorkspaceLink | null>(null);
 export const botScope = atom("knowledge-bot", "", { persist: "workspace" });
-export const botDraft = atom("");
+export const localBots = atom<LocalBot[]>([]);
+export const botListError = atom(false);
+export const folderPicker = atom<FolderListing | null>(null);
+export const pickingFolder = atom(false);
+let pickerRequest = 0;
+
+export async function loadBots(): Promise<void> {
+  try {
+    const bots = await plugin.request("knowledge.bots", null);
+    set(localBots, bots);
+    set(botListError, false);
+  } catch {
+    set(botListError, true);
+  }
+}
+
+export function closeFolderPicker(): void {
+  ++pickerRequest;
+  set(folderPicker, null);
+  set(pickingFolder, false);
+}
+
+export async function browseFolder(path: string): Promise<void> {
+  const request = ++pickerRequest;
+  set(pickingFolder, true);
+  set(error, null);
+  try {
+    const listing = await plugin.request("knowledge.folders", { path });
+    if (request === pickerRequest) set(folderPicker, listing);
+  } catch (reason) {
+    if (request === pickerRequest) fail(reason);
+  } finally {
+    if (request === pickerRequest) set(pickingFolder, false);
+  }
+}
 
 function scope(): Scope {
   const botId = read(botScope);
   return botId ? { botId } : {};
 }
 
-export function applyBotScope(): void {
-  const bot = read(botDraft).trim().toLowerCase();
-  if (bot && !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(bot)) {
-    set(
-      error,
-      "Enter the exact bot ID from Orca, or leave the field blank for the profile folder.",
-    );
-    return;
-  }
-  set(botScope, bot);
+export function applyBotScope(value: string): void {
+  if (read(busy) || (value && !read(localBots).some((bot) => bot.id === value))) return;
+  set(botScope, value);
   void refresh();
 }
 export const create = atom(false);
@@ -83,7 +119,10 @@ export function changeSection(value: string): void {
     return;
   }
   set(section, value);
-  if (value !== "configure") {
+  closeFolderPicker();
+  if (value === "configure") {
+    void loadBots();
+  } else {
     void refresh();
   }
 }
@@ -145,7 +184,7 @@ export async function refresh(): Promise<void> {
   ++requestSequence;
   set(binding, null);
   set(workspaceLink, null);
-  set(botDraft, read(botScope));
+  closeFolderPicker();
   set(files, []);
   set(directories, new Map());
   pendingDirectories.clear();
@@ -192,7 +231,7 @@ export async function refresh(): Promise<void> {
 
 export async function connect(): Promise<void> {
   const current = read(binding);
-  if (!read(folder).trim()) {
+  if (read(busy) || !read(folder).trim()) {
     return;
   }
   const generation = sequence;

@@ -9,6 +9,7 @@ import {
   Input,
   Markdown,
   read,
+  Select,
   Row,
   set,
   Stack,
@@ -20,7 +21,13 @@ import {
 } from "orca";
 import {
   applyBotScope,
-  botDraft,
+  botListError,
+  browseFolder,
+  closeFolderPicker,
+  folderPicker,
+  loadBots,
+  localBots,
+  pickingFolder,
   botScope,
   browse,
   busy,
@@ -51,6 +58,7 @@ import {
 } from "./state";
 
 export function setup(): void {
+  if (read(section) === "configure") void loadBots();
   void refresh();
 }
 
@@ -58,20 +66,25 @@ function Configure() {
   const selected = read(binding);
   return (
     <Stack gap="md">
-      <Input
-        label="Bot ID (optional)"
-        value={read(botDraft)}
-        onChange={(value) => set(botDraft, value)}
-        placeholder="Leave blank for shared Knowledge"
+      <Select
+        label="Knowledge for"
+        value={read(botScope) || "shared"}
+        options={[
+          { value: "shared", label: "Shared Knowledge" },
+          ...read(localBots).map((bot) => ({ value: bot.id, label: bot.name })),
+          ...(read(botScope) && !read(localBots).some((bot) => bot.id === read(botScope))
+            ? [{ value: read(botScope), label: "Previously selected bot" }]
+            : []),
+        ]}
+        onChange={(value) => applyBotScope(value === "shared" ? "" : value)}
         disabled={read(busy)}
       />
-      <Button
-        variant="outline"
-        onPress={applyBotScope}
-        disabled={read(busy) || read(botDraft).trim() === read(botScope)}
-      >
-        Select Knowledge folder scope
-      </Button>
+      {read(botListError) ? (
+        <Text muted size="xs">
+          Orca’s local bot list is unavailable. Check that the Orca CLI is on PATH and reopen
+          Configure.
+        </Text>
+      ) : null}
       <Heading level={3}>
         {read(botScope) ? "Bot Knowledge folder" : "Shared Knowledge folder"}
       </Heading>
@@ -86,6 +99,7 @@ function Configure() {
         placeholder="Absolute path to your knowledge folder"
         disabled={read(busy)}
       />
+      <FolderPicker />
       <Switch
         label="Create the folder if it does not exist"
         checked={read(create)}
@@ -100,7 +114,9 @@ function Configure() {
       />
       <Button
         onPress={() => void connect()}
-        disabled={read(busy) || !read(folder).trim() || read(botDraft).trim() !== read(botScope)}
+        disabled={
+          read(busy) || read(pickingFolder) || Boolean(read(folderPicker)) || !read(folder).trim()
+        }
       >
         {selected ? "Save configuration" : "Connect folder"}
       </Button>
@@ -111,6 +127,74 @@ function Configure() {
           folder intact.
         </Text>
       </Callout>
+    </Stack>
+  );
+}
+
+function FolderPicker() {
+  const current = read(folderPicker);
+  const loading = read(pickingFolder);
+  if (!current) {
+    return (
+      <Button
+        variant="outline"
+        icon="folder"
+        disabled={read(busy) || loading}
+        onPress={() => void browseFolder(read(folder).trim())}
+      >
+        {loading ? "Opening folders…" : "Choose folder…"}
+      </Button>
+    );
+  }
+  return (
+    <Stack gap="sm">
+      <Text muted size="xs">
+        {current.directory}
+      </Text>
+      {current.parent ? (
+        <Button
+          variant="ghost"
+          disabled={loading}
+          onPress={() => void browseFolder(current.parent!)}
+        >
+          Go to parent folder
+        </Button>
+      ) : null}
+      {current.folders.length ? (
+        <Select
+          label="Open a subfolder"
+          placeholder="Select a folder"
+          options={current.folders.map(({ name }, index) => ({
+            value: String(index),
+            label: name,
+          }))}
+          disabled={loading}
+          onChange={(index) => {
+            const child = current.folders[Number(index)];
+            if (child) void browseFolder(child.path);
+          }}
+        />
+      ) : null}
+      {current.more ? (
+        <Text muted size="xs">
+          Showing the first 500 subfolders. You can paste another path above.
+        </Text>
+      ) : null}
+      <Row gap="xs">
+        <Button
+          variant="outline"
+          disabled={loading}
+          onPress={() => {
+            set(folder, current.directory);
+            closeFolderPicker();
+          }}
+        >
+          Use this folder
+        </Button>
+        <Button variant="ghost" onPress={closeFolderPicker}>
+          Cancel
+        </Button>
+      </Row>
     </Stack>
   );
 }

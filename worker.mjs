@@ -1,4 +1,5 @@
 import { isAbsolute, relative, sep } from "node:path";
+import { browseFolders, listLocalBots } from "./pickers.mjs";
 import stock from "./stock-store.cjs";
 import engine from "./backend/dist/engine.cjs";
 
@@ -29,6 +30,8 @@ export default function activate(orca) {
   if (!profile) {
     throw new Error("Orca did not provide a profile path for Knowledge");
   }
+  orca.panels.handle("knowledge.bots", (_input, { signal }) => listLocalBots(signal));
+  orca.panels.handle("knowledge.folders", (input) => browseFolders(input?.path));
   const handle = (name, run) => {
     orca.panels.handle(name, (input, { signal }) => {
       const { botId, ...data } = input ?? {};
