@@ -8953,7 +8953,7 @@ __export(knowledge_worker_service_exports, {
 module.exports = __toCommonJS(knowledge_worker_service_exports);
 
 // backend/src/knowledge-maintenance.ts
-var import_node_path25 = require("node:path");
+var import_node_path26 = require("node:path");
 
 // dependency/zod/v4/classic/external.js
 var external_exports = {};
@@ -34975,6 +34975,110 @@ async function openKnowledgeStoreLocation(binding, initial, statePath) {
   }
 }
 
+// backend/src/knowledge-folder-browser.ts
+var import_promises8 = require("node:fs/promises");
+var import_node_path12 = require("node:path");
+var maxDepth = 16;
+var maxPreviewBytes = 256 * 1024;
+function hiddenPartition(path, browseOnly) {
+  const [root, child] = path.toLowerCase().split("/", 2);
+  return root === "conversations" || root === "vault.json" || root === "private" && (!browseOnly || child === "artifacts");
+}
+var textFile = /\.(?:md|markdown|txt)$/i;
+function visibleName(name2) {
+  return Boolean(name2) && !name2.startsWith(".") && !/[. ]$|[\\:\x00-\x1f\x7f]/.test(name2);
+}
+function isVisiblePath(path, browseOnly) {
+  if (typeof path !== "string" || path.length > 512) {
+    return false;
+  }
+  const parts = path.split("/");
+  return parts.length <= maxDepth && parts.every(visibleName) && !hiddenPartition(path, browseOnly);
+}
+async function assertBrowseVault(root, vaultId) {
+  const manifest = JSON.parse(
+    (await readKnowledgeFile(root, "vault.json", 64 * 1024)).toString("utf8")
+  );
+  if (manifest?.vaultId !== vaultId) {
+    throw new Error("Knowledge folder identity has changed; refresh and try again");
+  }
+}
+async function listFolderDocuments(root, input2, signal, browseOnly = false) {
+  const { directory: directory2 } = input2;
+  if (directory2 !== "" && !isVisiblePath(directory2, browseOnly)) {
+    throw new Error("Only visible Knowledge folders can be browsed");
+  }
+  const prefix = directory2 ? `${directory2}/` : "";
+  const checkedDirectory = async () => (0, import_node_path12.dirname)(await checkedKnowledgePath(root, `${prefix}_`));
+  const path = await checkedDirectory();
+  const before = await (0, import_promises8.lstat)(path, { bigint: true });
+  const entries2 = [];
+  for await (const entry of await (0, import_promises8.opendir)(path)) {
+    signal.throwIfAborted();
+    const relative2 = prefix + entry.name;
+    if (!isVisiblePath(relative2, browseOnly)) {
+      continue;
+    }
+    if (entry.isDirectory() || entry.isFile() && textFile.test(relative2)) {
+      entries2.push({ path: relative2, folder: entry.isDirectory() });
+    }
+  }
+  const after = await (0, import_promises8.lstat)(await checkedDirectory(), { bigint: true });
+  if (before.dev !== after.dev || before.ino !== after.ino) {
+    throw new Error("Knowledge directory changed during browse; refresh and try again");
+  }
+  return entries2.sort(
+    (a, b2) => Number(b2.folder) - Number(a.folder) || a.path.localeCompare(b2.path)
+  );
+}
+function recordFolder(directory2, records) {
+  const prefix = directory2 ? `${directory2}/` : "";
+  const folders = /* @__PURE__ */ new Set();
+  const files = [];
+  for (const record2 of records) {
+    if (!record2.path.startsWith(prefix)) continue;
+    const name2 = record2.path.slice(prefix.length);
+    const slash = name2.indexOf("/");
+    if (slash >= 0) folders.add(prefix + name2.slice(0, slash));
+    else if (name2) files.push({ ...record2, folder: false });
+  }
+  return [
+    ...[...folders].sort((a, b2) => a.localeCompare(b2)).map((path) => ({ path, folder: true })),
+    ...files.sort((a, b2) => a.path.localeCompare(b2.path))
+  ];
+}
+async function listFolderRecords(root, directory2, query, signal) {
+  const normalize = (value) => value.normalize("NFKC").toLowerCase();
+  const term = normalize(query);
+  const titleOf = (path) => (0, import_node_path12.basename)(path).replace(textFile, "").replace(/[-_]+/g, " ").trim();
+  const matches = (path) => normalize(titleOf(path)).includes(term) || normalize(path).includes(term);
+  const hasMatch = async (dir) => {
+    for (const entry of await listFolderDocuments(root, { directory: dir }, signal, true)) {
+      if (entry.folder ? await hasMatch(entry.path) : matches(entry.path)) return true;
+    }
+    return false;
+  };
+  const entries2 = [];
+  for (const entry of await listFolderDocuments(root, { directory: directory2 }, signal, true)) {
+    if (entry.folder) {
+      if (!term || await hasMatch(entry.path)) entries2.push(entry);
+    } else if (matches(entry.path)) {
+      entries2.push({ ...entry, title: titleOf(entry.path) });
+    }
+  }
+  return { entries: entries2, complete: true };
+}
+async function assertFolderDocument(root, path, browseOnly = false) {
+  if (!isVisiblePath(path, browseOnly) || !textFile.test(path)) {
+    throw new Error("Only visible Markdown and text files can be previewed");
+  }
+  const bytes = await readKnowledgeFile(root, path, maxPreviewBytes);
+  const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  if (text.includes("\0")) {
+    throw new Error("The file is not plain text");
+  }
+}
+
 // orca/src/shared/knowledge/knowledge-relink.ts
 var knowledgeRelinkSchema = lazyZodSchema(
   () => external_exports.strictObject({
@@ -35081,8 +35185,8 @@ function approvedKnowledgeRecall(record2) {
 }
 
 // backend/src/knowledge-scan.ts
-var import_promises8 = require("node:fs/promises");
-var import_node_path12 = require("node:path");
+var import_promises9 = require("node:fs/promises");
+var import_node_path13 = require("node:path");
 
 // backend/src/knowledge-evidence.ts
 var descriptorSchema = lazyZodSchema(
@@ -35155,17 +35259,17 @@ async function scanTree(root) {
     if (depth2 > 8 || ++visited > 1e5) {
       throw new Error("Knowledge partition exceeds its scan limits");
     }
-    const path = relative2 ? (0, import_node_path12.join)(root, relative2) : root;
-    const info = await (0, import_promises8.lstat)(path, { bigint: true });
+    const path = relative2 ? (0, import_node_path13.join)(root, relative2) : root;
+    const info = await (0, import_promises9.lstat)(path, { bigint: true });
     if (info.isSymbolicLink() || !info.isFile() && !info.isDirectory() || info.isFile() && info.nlink !== 1n) {
       throw new Error("Knowledge partition contains an unsafe filesystem entry");
     }
     stamps.set(relative2, [info.dev, info.ino, info.size, info.mtimeNs, info.ctimeNs].join(":"));
     if (info.isDirectory()) {
-      if (await (0, import_promises8.realpath)(path) !== path) {
+      if (await (0, import_promises9.realpath)(path) !== path) {
         throw new Error("Knowledge partition contains a linked directory");
       }
-      for (const name2 of (await (0, import_promises8.readdir)(path)).sort()) {
+      for (const name2 of (await (0, import_promises9.readdir)(path)).sort()) {
         if (/[\\\0:]/.test(name2)) {
           throw new Error("Knowledge partition contains an unsafe entry name");
         }
@@ -35181,14 +35285,14 @@ async function scanTree(root) {
 async function scanKnowledgePartition(vaultRoot, scope) {
   const selected = knowledgeScopeSchema.parse(scope);
   const relative2 = selected.visibility === "private" ? "private" : `conversations/${selected.sessionId}`;
-  const root = (0, import_node_path12.join)((0, import_node_path12.resolve)(vaultRoot), relative2);
-  let ancestor = (0, import_node_path12.resolve)(vaultRoot);
+  const root = (0, import_node_path13.join)((0, import_node_path13.resolve)(vaultRoot), relative2);
+  let ancestor = (0, import_node_path13.resolve)(vaultRoot);
   for (const segment of ["", ...relative2.split("/")]) {
     if (segment) {
-      ancestor = (0, import_node_path12.join)(ancestor, segment);
+      ancestor = (0, import_node_path13.join)(ancestor, segment);
     }
-    const info = await (0, import_promises8.lstat)(ancestor);
-    if (!info.isDirectory() || info.isSymbolicLink() || await (0, import_promises8.realpath)(ancestor) !== ancestor) {
+    const info = await (0, import_promises9.lstat)(ancestor);
+    if (!info.isDirectory() || info.isSymbolicLink() || await (0, import_promises9.realpath)(ancestor) !== ancestor) {
       throw new Error("Knowledge partition is not a real directory");
     }
   }
@@ -35502,7 +35606,7 @@ function validateKnowledgeCatalog(parsed, now, guards2, ignoreWindowsFor = /* @_
 
 // backend/src/knowledge-mutation-publisher.ts
 var import_node_crypto6 = require("node:crypto");
-var import_node_path13 = require("node:path");
+var import_node_path14 = require("node:path");
 
 // backend/src/knowledge-page-budget.ts
 function knowledgePageSections(body) {
@@ -35698,7 +35802,7 @@ async function publishKnowledgeMutation(context, requestId, operation, payload, 
       });
     }
   }
-  const scopeRoot = access2.scope.visibility === "private" ? (0, import_node_path13.join)(context.root, "private") : (0, import_node_path13.join)(context.root, "conversations", access2.scope.sessionId);
+  const scopeRoot = access2.scope.visibility === "private" ? (0, import_node_path14.join)(context.root, "private") : (0, import_node_path14.join)(context.root, "conversations", access2.scope.sessionId);
   const retained = new Map(
     prepared.changes.filter((change) => !change.blob).map((change) => [
       change.path.slice(prefix.length + 1),
@@ -35800,7 +35904,7 @@ function knowledgeRememberRequestId(input2, access2) {
 
 // backend/src/knowledge-record-write.ts
 var import_node_crypto7 = require("node:crypto");
-var import_node_path14 = require("node:path");
+var import_node_path15 = require("node:path");
 var managed = /* @__PURE__ */ new Set([
   ...Object.keys(knowledgeEnvelopeSchema.shape),
   "lifecycle_change",
@@ -35898,7 +36002,7 @@ function prepareKnowledgeAssertion(input2, scope, agentId, now, prior, id2 = (0,
   if (prior) {
     metadata.supersedes = prior.metadata.id;
   }
-  const path = `${prior ? import_node_path14.posix.dirname(prior.path) : input2.kind === "claim" ? "claims" : "relationships"}/${metadata.id}.md`;
+  const path = `${prior ? import_node_path15.posix.dirname(prior.path) : input2.kind === "claim" ? "claims" : "relationships"}/${metadata.id}.md`;
   const text = body ?? prior?.body;
   if (!text?.trim()) {
     throw new Error("New Knowledge assertions require body text");
@@ -36332,7 +36436,7 @@ async function attachKnowledgeChunks(input2, context, access2, readCatalog) {
 
 // backend/src/knowledge-attachment-read.ts
 var import_node_crypto8 = require("node:crypto");
-var import_node_path15 = require("node:path");
+var import_node_path16 = require("node:path");
 async function readKnowledgeAttachment(root, scope, catalog, input2) {
   const record2 = catalog.current.find((record3) => record3.metadata.id === input2.id);
   if (!record2 || !record2.hash.startsWith(input2.expectedHash)) {
@@ -36342,7 +36446,7 @@ async function readKnowledgeAttachment(root, scope, catalog, input2) {
   if (!citation) {
     throw new Error("Knowledge attachment reference is unavailable on this record");
   }
-  const partition = (0, import_node_path15.join)(
+  const partition = (0, import_node_path16.join)(
     root,
     scope.visibility === "private" ? "private" : `conversations/${scope.sessionId}`
   );
@@ -36810,8 +36914,8 @@ function prepareKnowledgePagePublication(input2, catalog, scope, agentId, now, g
 // backend/src/knowledge-upload-install.ts
 var import_node_fs8 = require("node:fs");
 var import_node_crypto10 = require("node:crypto");
-var import_promises9 = require("node:fs/promises");
-var import_node_path16 = require("node:path");
+var import_promises10 = require("node:fs/promises");
+var import_node_path17 = require("node:path");
 var stageSchema = lazyZodSchema(
   () => external_exports.strictObject({ path: external_exports.string(), dev: external_exports.string(), ino: external_exports.string() })
 );
@@ -36833,15 +36937,15 @@ async function installKnowledgeUpload(root, change, uploads, assertCurrent) {
     stagedPath = await checkedKnowledgePath(root, stage.path);
   }
   try {
-    const info2 = await (0, import_promises9.lstat)(target2, { bigint: true });
+    const info2 = await (0, import_promises10.lstat)(target2, { bigint: true });
     if (stage && stagedPath && sameInode(info2, stage) && info2.nlink === 2n) {
-      const held = await (0, import_promises9.lstat)(stagedPath, { bigint: true });
+      const held = await (0, import_promises10.lstat)(stagedPath, { bigint: true });
       if (!held.isFile() || !sameInode(held, stage) || held.nlink !== 2n || held.size !== BigInt(ref.size)) {
         throw new Error("Knowledge upload publication links changed; recovery review required");
       }
       assertCurrent();
       (0, import_node_fs8.unlinkSync)(stagedPath);
-      await syncDirectory((0, import_node_path16.dirname)(target2));
+      await syncDirectory((0, import_node_path17.dirname)(target2));
     }
     const observed2 = await digestKnowledgeFile(root, change.path);
     if (observed2.hash !== ref.sha256 || observed2.size !== ref.size) {
@@ -36857,7 +36961,7 @@ async function installKnowledgeUpload(root, change, uploads, assertCurrent) {
   }
   if (stage && stagedPath) {
     try {
-      const info2 = await (0, import_promises9.lstat)(stagedPath, { bigint: true });
+      const info2 = await (0, import_promises10.lstat)(stagedPath, { bigint: true });
       if (!info2.isFile() || !sameInode(info2, stage) || info2.nlink !== 1n) {
         throw new Error("Knowledge upload staging file changed; recovery review required");
       }
@@ -36875,7 +36979,7 @@ async function installKnowledgeUpload(root, change, uploads, assertCurrent) {
   if (!stage) {
     const relative2 = `${change.path}.orca-upload-${(0, import_node_crypto10.randomUUID)()}.tmp`;
     stagedPath = await knowledgePublicationPath(root, relative2);
-    const handle = await (0, import_promises9.open)(
+    const handle = await (0, import_promises10.open)(
       stagedPath,
       import_node_fs8.constants.O_WRONLY | import_node_fs8.constants.O_CREAT | import_node_fs8.constants.O_EXCL | (import_node_fs8.constants.O_NOFOLLOW ?? 0),
       384
@@ -36908,7 +37012,7 @@ async function installKnowledgeUpload(root, change, uploads, assertCurrent) {
     throw new KnowledgePublicationConflict(change.path, null);
   }
   (0, import_node_fs8.unlinkSync)(stagedPath);
-  await syncDirectory((0, import_node_path16.dirname)(target2));
+  await syncDirectory((0, import_node_path17.dirname)(target2));
   const observed = await digestKnowledgeFile(root, change.path);
   if (observed.hash !== ref.sha256 || observed.size !== ref.size) {
     throw new Error("Knowledge retained upload changed during publication");
@@ -37133,7 +37237,7 @@ function isCmdInterpretedProgram(program) {
 
 // orca/src/packages/process-host/src/windows-cmd-shim-resolution.ts
 var import_node_fs9 = require("node:fs");
-var import_node_path17 = require("node:path");
+var import_node_path18 = require("node:path");
 var DISABLE_FLAG = "ORCA_DISABLE_CMD_SHIM_RESOLUTION";
 var MAX_SHIM_BYTES = 64 * 1024;
 var DP0 = String.raw`(?:%~dp0|%dp0%)\\?`;
@@ -37159,7 +37263,7 @@ var PNPM_DIRECT_SHIM = new RegExp(String.raw`^(?:@SETLOCAL\n)?@?${dp0Path("targe
 var UNSAFE_SHIM_PATH = /[%^&|<>":\r\n]/;
 var DIRECT_TARGET_EXTENSIONS = [".exe", ".com"];
 function isPlainRelativePath(spelled) {
-  return !UNSAFE_SHIM_PATH.test(spelled) && !import_node_path17.win32.isAbsolute(spelled);
+  return !UNSAFE_SHIM_PATH.test(spelled) && !import_node_path18.win32.isAbsolute(spelled);
 }
 function canonicalize(contents) {
   return contents.replace(/^\uFEFF/, "").split(/\r?\n/).map((line) => line.trim()).filter((line) => line.length > 0).join("\n");
@@ -37251,18 +37355,18 @@ ${pathExtValue}`;
   return resolved;
 }
 function probeShimNode(directory2, pathValue, pathExtValue) {
-  const sibling = import_node_path17.win32.join(directory2, "node.exe");
+  const sibling = import_node_path18.win32.join(directory2, "node.exe");
   if (statFile(sibling)) {
     return sibling;
   }
   const extensions = pathExtValue.split(";").map((extension) => extension.trim().toLowerCase()).filter((extension) => extension.startsWith("."));
   for (const entry of pathValue.split(";")) {
     const trimmed = entry.trim().replace(/^"(.*)"$/, "$1");
-    if (!trimmed || !import_node_path17.win32.isAbsolute(trimmed)) {
+    if (!trimmed || !import_node_path18.win32.isAbsolute(trimmed)) {
       continue;
     }
     for (const extension of extensions) {
-      const candidate = import_node_path17.win32.join(trimmed, `node${extension}`);
+      const candidate = import_node_path18.win32.join(trimmed, `node${extension}`);
       if (!statFile(candidate)) {
         continue;
       }
@@ -37281,23 +37385,23 @@ function resolveWindowsCmdShim(program, env) {
   if (disableKey && env[disableKey]) {
     return null;
   }
-  if (!import_node_path17.win32.isAbsolute(program)) {
+  if (!import_node_path18.win32.isAbsolute(program)) {
     return null;
   }
   const parsed = readParsedShim(program);
   if (!parsed) {
     return null;
   }
-  const directory2 = import_node_path17.win32.dirname(program);
+  const directory2 = import_node_path18.win32.dirname(program);
   if (parsed.kind === "direct") {
-    const target2 = import_node_path17.win32.resolve(directory2, parsed.target);
+    const target2 = import_node_path18.win32.resolve(directory2, parsed.target);
     const lower = target2.toLowerCase();
     if (!DIRECT_TARGET_EXTENSIONS.some((extension) => lower.endsWith(extension))) {
       return null;
     }
     return statFile(target2) ? { program: target2, prefixArgs: [] } : null;
   }
-  const script = import_node_path17.win32.resolve(directory2, parsed.script);
+  const script = import_node_path18.win32.resolve(directory2, parsed.script);
   if (!statFile(script)) {
     return null;
   }
@@ -37314,15 +37418,15 @@ function resolveWindowsCmdShim(program, env) {
 
 // orca/src/packages/process-host/src/windows-path-executable.ts
 var import_node_fs10 = require("node:fs");
-var import_node_path19 = require("node:path");
+var import_node_path20 = require("node:path");
 
 // orca/src/packages/process-host/src/windows-system-binary.ts
-var import_node_path18 = require("node:path");
+var import_node_path19 = require("node:path");
 function systemRoot(env = process.env) {
   return env.SystemRoot ?? env.SYSTEMROOT ?? env.windir ?? "C:\\Windows";
 }
 function windowsSystem32Binary(fileName, env = process.env) {
-  return import_node_path18.win32.join(systemRoot(env), "System32", fileName);
+  return import_node_path19.win32.join(systemRoot(env), "System32", fileName);
 }
 
 // orca/src/packages/process-host/src/windows-path-executable.ts
@@ -37375,11 +37479,11 @@ function probeWindowsPath(program, pathValue, env, isFile) {
   const names3 = candidateNames(program);
   for (const rawEntry of pathValue.split(";")) {
     const trimmed = rawEntry.trim().replace(/^"(.*)"$/, "$1");
-    if (!trimmed || !import_node_path19.win32.isAbsolute(trimmed)) {
+    if (!trimmed || !import_node_path20.win32.isAbsolute(trimmed)) {
       continue;
     }
     for (const name2 of names3) {
-      const candidate = import_node_path19.win32.join(trimmed, name2);
+      const candidate = import_node_path20.win32.join(trimmed, name2);
       if (isFile(candidate)) {
         return candidate;
       }
@@ -37641,8 +37745,8 @@ var import_node_os = require("node:os");
 
 // orca/src/packages/process-host/src/native-executable-resolution.ts
 var import_node_fs12 = require("node:fs");
-var import_promises10 = require("node:fs/promises");
-var import_node_path20 = require("node:path");
+var import_promises11 = require("node:fs/promises");
+var import_node_path21 = require("node:path");
 var NATIVE_LOOKUP = /* @__PURE__ */ Symbol("native lookup required");
 function stamp2(stats) {
   return [stats.dev, stats.ino, stats.size, stats.mtimeMs, stats.ctimeMs, stats.mode].join(":");
@@ -37670,7 +37774,7 @@ function probeSync(file2) {
 async function probeAsync(file2) {
   let stats;
   try {
-    stats = await (0, import_promises10.stat)(file2);
+    stats = await (0, import_promises11.stat)(file2);
   } catch (error62) {
     return statFailure(error62);
   }
@@ -37678,7 +37782,7 @@ async function probeAsync(file2) {
     return NATIVE_LOOKUP;
   }
   try {
-    await (0, import_promises10.access)(file2, import_node_fs12.constants.X_OK);
+    await (0, import_promises11.access)(file2, import_node_fs12.constants.X_OK);
     return stamp2(stats);
   } catch {
     return NATIVE_LOOKUP;
@@ -37695,7 +37799,7 @@ var NativeExecutableResolver = class {
   pending = /* @__PURE__ */ new Map();
   key(program, env) {
     const path = env.PATH;
-    return this.platform === "darwin" && program.length > 0 && !program.includes("/") && !program.includes("\0") && typeof path === "string" && path.length > 0 && path.split(":").every((entry) => import_node_path20.posix.isAbsolute(entry)) ? JSON.stringify([program, path]) : null;
+    return this.platform === "darwin" && program.length > 0 && !program.includes("/") && !program.includes("\0") && typeof path === "string" && path.length > 0 && path.split(":").every((entry) => import_node_path21.posix.isAbsolute(entry)) ? JSON.stringify([program, path]) : null;
   }
   store(key, entry) {
     if (!this.entries.has(key) && this.entries.size >= 512) {
@@ -37893,7 +37997,7 @@ function terminateChild(child, signal) {
 }
 
 // orca/src/packages/process-host/src/posix-group-termination.ts
-var import_promises11 = require("node:timers/promises");
+var import_promises12 = require("node:timers/promises");
 
 // orca/src/packages/process-host/src/process-tree-termination.ts
 var import_node_child_process3 = require("node:child_process");
@@ -38240,7 +38344,7 @@ function createPosixGroupTermination(child, onTerminated, waitForGroup = false) 
             }
             if (waitForGroup && child.pid) {
               while (!reported && !await posixProcessGroupQuiet(child.pid)) {
-                await (0, import_promises11.setTimeout)(1e3);
+                await (0, import_promises12.setTimeout)(1e3);
               }
               report();
             }
@@ -38684,8 +38788,8 @@ function runProcess(spec, outputCapture = "head") {
 }
 
 // backend/src/knowledge-git-history.ts
-var import_promises12 = require("node:fs/promises");
-var import_node_path21 = require("node:path");
+var import_promises13 = require("node:fs/promises");
+var import_node_path22 = require("node:path");
 function entries(raw) {
   return new Map(
     raw.split("\0").filter(Boolean).map((line) => {
@@ -38699,18 +38803,18 @@ async function syncWorkingIndex(git, gitDir, scratch, parent, commit, additions)
   if (await git(["rev-parse", "--verify", "HEAD"]) !== commit) {
     return;
   }
-  const path = (0, import_node_path21.join)(gitDir, "index");
+  const path = (0, import_node_path22.join)(gitDir, "index");
   const lock2 = `${path}.lock`;
-  const handle = await (0, import_promises12.open)(lock2, "wx", 384);
+  const handle = await (0, import_promises13.open)(lock2, "wx", 384);
   let installed = false;
   try {
-    const temporary = (0, import_node_path21.join)(scratch, "working-index");
+    const temporary = (0, import_node_path22.join)(scratch, "working-index");
     try {
-      const info = await (0, import_promises12.lstat)(path);
+      const info = await (0, import_promises13.lstat)(path);
       if (!info.isFile() || info.isSymbolicLink() || info.nlink !== 1) {
         throw new Error("Unsafe Knowledge Git index");
       }
-      await (0, import_promises12.copyFile)(path, temporary);
+      await (0, import_promises13.copyFile)(path, temporary);
     } catch (error62) {
       if (!isDefinitiveAbsence(error62)) {
         throw error62;
@@ -38728,15 +38832,15 @@ async function syncWorkingIndex(git, gitDir, scratch, parent, commit, additions)
         GIT_INDEX_FILE: temporary
       });
     }
-    await handle.writeFile(await (0, import_promises12.readFile)(temporary));
+    await handle.writeFile(await (0, import_promises13.readFile)(temporary));
     await handle.sync();
-    await (0, import_promises12.rename)(lock2, path);
+    await (0, import_promises13.rename)(lock2, path);
     installed = true;
     await syncDirectory(gitDir);
   } finally {
     await handle.close();
     if (!installed) {
-      await (0, import_promises12.rm)(lock2, { force: true });
+      await (0, import_promises13.rm)(lock2, { force: true });
     }
   }
 }
@@ -38750,11 +38854,11 @@ async function checkpointKnowledgeGit(root, value, at, signal, readUpload) {
       throw new Error("Unsafe Knowledge Git content path");
     }
   }
-  const info = await (0, import_promises12.lstat)(root);
-  if (!info.isDirectory() || info.isSymbolicLink() || await (0, import_promises12.realpath)(root) !== root) {
+  const info = await (0, import_promises13.lstat)(root);
+  if (!info.isDirectory() || info.isSymbolicLink() || await (0, import_promises13.realpath)(root) !== root) {
     throw new Error("Knowledge Git root is not a real directory");
   }
-  const gitDir = (0, import_node_path21.join)(root, ".git");
+  const gitDir = (0, import_node_path22.join)(root, ".git");
   const environment = Object.fromEntries(
     Object.entries(process.env).filter(([name2]) => !name2.toUpperCase().startsWith("GIT_"))
   );
@@ -38807,7 +38911,7 @@ async function checkpointKnowledgeGit(root, value, at, signal, readUpload) {
     return result2.stdout.trimEnd();
   };
   try {
-    await (0, import_promises12.lstat)(gitDir);
+    await (0, import_promises13.lstat)(gitDir);
   } catch (error62) {
     if (!isDefinitiveAbsence(error62)) {
       throw error62;
@@ -38815,8 +38919,8 @@ async function checkpointKnowledgeGit(root, value, at, signal, readUpload) {
     await git(["init", "--quiet", "--template="]);
     await git(["symbolic-ref", "HEAD", "refs/heads/main"]);
   }
-  const gitInfo = await (0, import_promises12.lstat)(gitDir);
-  if (!gitInfo.isDirectory() || gitInfo.isSymbolicLink() || await (0, import_promises12.realpath)(gitDir) !== gitDir) {
+  const gitInfo = await (0, import_promises13.lstat)(gitDir);
+  if (!gitInfo.isDirectory() || gitInfo.isSymbolicLink() || await (0, import_promises13.realpath)(gitDir) !== gitDir) {
     throw new Error("Knowledge Git requires a repository directory at the selected folder");
   }
   for (const name2 of [
@@ -38827,7 +38931,7 @@ async function checkpointKnowledgeGit(root, value, at, signal, readUpload) {
     "rebase-apply"
   ]) {
     try {
-      await (0, import_promises12.lstat)((0, import_node_path21.join)(gitDir, name2));
+      await (0, import_promises13.lstat)((0, import_node_path22.join)(gitDir, name2));
       throw new Error("Knowledge Git is waiting for the active merge or rebase to finish");
     } catch (error62) {
       if (!isDefinitiveAbsence(error62)) {
@@ -38841,7 +38945,7 @@ async function checkpointKnowledgeGit(root, value, at, signal, readUpload) {
   const token = knowledgeDigest(`${plan.before.vaultId}:${plan.requestId}:${plan.payloadHash}`);
   const ref = `refs/knowledge/checkpoints/${token}`;
   let commit = await git(["rev-parse", "--verify", "--quiet", ref], void 0, void 0, true);
-  const scratch = await (0, import_promises12.mkdtemp)((0, import_node_path21.join)(gitDir, "knowledge-index-"));
+  const scratch = await (0, import_promises13.mkdtemp)((0, import_node_path22.join)(gitDir, "knowledge-index-"));
   try {
     const changes = plan.changes.filter(
       (change) => change.path !== "vault.json" && !/\.(?:png|jpe?g|gif|webp|svg|mp[34]|mov|wav|ogg|flac)$/i.test(change.path) && (change.blob?.size ?? Buffer.byteLength(change.bytesBase64, "base64")) < 100 * 1024 * 1024
@@ -38868,7 +38972,7 @@ async function checkpointKnowledgeGit(root, value, at, signal, readUpload) {
         throw new Error("Knowledge Git is waiting for an attached branch");
       }
       parent = await git(["rev-parse", "--verify", "--quiet", "HEAD"], void 0, void 0, true);
-      const index = (0, import_node_path21.join)(scratch, "commit-index");
+      const index = (0, import_node_path22.join)(scratch, "commit-index");
       await git(["read-tree", parent || "--empty"], void 0, { GIT_INDEX_FILE: index });
       await git(["update-index", "--force-remove", "--", "vault.json"], void 0, {
         GIT_INDEX_FILE: index
@@ -38919,7 +39023,7 @@ create ${ref} ${commit}
     await syncWorkingIndex(git, gitDir, scratch, parent, commit, additions);
     return commit;
   } finally {
-    await (0, import_promises12.rm)(scratch, { recursive: true, force: true });
+    await (0, import_promises13.rm)(scratch, { recursive: true, force: true });
   }
 }
 
@@ -38982,8 +39086,8 @@ var KnowledgeGitOutbox = class {
 };
 
 // backend/src/knowledge-partitions.ts
-var import_promises13 = require("node:fs/promises");
-var import_node_path22 = require("node:path");
+var import_promises14 = require("node:fs/promises");
+var import_node_path23 = require("node:path");
 var KnowledgePartitions = class {
   constructor(root, db) {
     this.root = root;
@@ -38994,19 +39098,19 @@ var KnowledgePartitions = class {
   async ensure(value, provision) {
     const scope = knowledgeScopeSchema.parse(value);
     const key = scope.visibility === "private" ? "private" : `conversations/${scope.sessionId}`;
-    const parent = scope.visibility === "private" ? this.root : (0, import_node_path22.join)(this.root, "conversations");
-    const parentInfo = await (0, import_promises13.lstat)(parent);
-    if (!parentInfo.isDirectory() || parentInfo.isSymbolicLink() || await (0, import_promises13.realpath)(parent) !== parent) {
+    const parent = scope.visibility === "private" ? this.root : (0, import_node_path23.join)(this.root, "conversations");
+    const parentInfo = await (0, import_promises14.lstat)(parent);
+    if (!parentInfo.isDirectory() || parentInfo.isSymbolicLink() || await (0, import_promises14.realpath)(parent) !== parent) {
       throw new Error("Knowledge partition parent is not a real directory");
     }
-    const path = (0, import_node_path22.join)(this.root, key);
+    const path = (0, import_node_path23.join)(this.root, key);
     const existing = this.db.prepare("SELECT state,identity FROM partitions WHERE scope=?").get(key);
     if (existing && existing.state !== "ready" && existing.state !== "provisioning") {
       throw new Error("Knowledge partition state is invalid");
     }
     let info;
     try {
-      info = await (0, import_promises13.lstat)(path, { bigint: true });
+      info = await (0, import_promises14.lstat)(path, { bigint: true });
     } catch (error62) {
       if (!isDefinitiveAbsence(error62)) {
         throw error62;
@@ -39025,11 +39129,11 @@ var KnowledgePartitions = class {
       this.db.prepare(
         "INSERT INTO partitions(scope,state,identity) VALUES (?,'provisioning',NULL) ON CONFLICT(scope) DO NOTHING"
       ).run(key);
-      await (0, import_promises13.mkdir)(path, { mode: 448 });
+      await (0, import_promises14.mkdir)(path, { mode: 448 });
       await syncDirectory(parent);
-      info = await (0, import_promises13.lstat)(path, { bigint: true });
+      info = await (0, import_promises14.lstat)(path, { bigint: true });
     }
-    if (!info.isDirectory() || info.isSymbolicLink() || await (0, import_promises13.realpath)(path) !== path) {
+    if (!info.isDirectory() || info.isSymbolicLink() || await (0, import_promises14.realpath)(path) !== path) {
       throw new Error("Knowledge partition is not a real directory");
     }
     const stamp3 = `${info.dev}:${info.ino}`;
@@ -39044,7 +39148,7 @@ var KnowledgePartitions = class {
 };
 
 // backend/src/knowledge-evidence-read.ts
-var import_node_path23 = require("node:path");
+var import_node_path24 = require("node:path");
 async function readKnowledgeEvidencePassage(root, scope, catalog, input2) {
   const record2 = catalog.current.find((item) => item.metadata.id === input2.id);
   if (!record2 || !record2.hash.startsWith(input2.expectedHash)) {
@@ -39054,7 +39158,7 @@ async function readKnowledgeEvidencePassage(root, scope, catalog, input2) {
   if (!citation) {
     throw new Error("Knowledge evidence citation is unavailable on this record");
   }
-  const partition = (0, import_node_path23.join)(
+  const partition = (0, import_node_path24.join)(
     root,
     scope.visibility === "private" ? "private" : `conversations/${scope.sessionId}`
   );
@@ -39587,7 +39691,7 @@ function prepareKnowledgeBatch(input2, catalog, scope, agentId, now, guards2) {
 }
 
 // backend/src/knowledge-extraction-links.ts
-var import_node_path24 = require("node:path");
+var import_node_path25 = require("node:path");
 
 // backend/src/knowledge-markdown-link-spans.ts
 function knowledgeLinkSpans(body) {
@@ -39652,7 +39756,7 @@ function knowledgeLinkSpans(body) {
 
 // backend/src/knowledge-extraction-links.ts
 function knowledgeRelativeHref(from, to) {
-  return import_node_path24.posix.relative(import_node_path24.posix.dirname(from), to).split("/").map(encodeURIComponent).join("/");
+  return import_node_path25.posix.relative(import_node_path25.posix.dirname(from), to).split("/").map(encodeURIComponent).join("/");
 }
 function documentLinks(body, path, graph) {
   return knowledgeLinkSpans(body).map((link) => {
@@ -40480,6 +40584,23 @@ var KnowledgeStore = class {
       );
     });
   }
+  listRecordFolder(directory2, term, access2) {
+    return this.run(access2, false, async () => {
+      const catalog = await this.catalog(access2);
+      const current = catalog.current.filter((record2) => record2.metadata.lifecycle === "active");
+      const query = term ? knowledgeQuerySchema.parse({ operation: "grep", query: term }) : null;
+      const records = query?.operation === "grep" ? searchKnowledgeKeywords(this.opened.db, `${this.opened.manifest.vaultId}:private`, current, query).map(({ record: record2 }) => record2) : current;
+      return {
+        entries: recordFolder(directory2, records.map(({ path, hash: hash3, metadata }) => ({
+          path,
+          hash: hash3.slice(0, 16),
+          id: metadata.id,
+          title: metadata.title
+        }))),
+        complete: catalog.diagnostics.length === 0
+      };
+    });
+  }
   memoryContext(input2, access2) {
     const value = knowledgeMemoryContextInputSchema.parse(input2);
     return this.run(
@@ -40826,7 +40947,7 @@ async function runKnowledgeMaintenance(registry2, value, assertCurrent) {
   registry2.assertCurrent();
   try {
     return await withFileTransactionLock(
-      (0, import_node_path25.join)(registry2.directory, "maintenance"),
+      (0, import_node_path26.join)(registry2.directory, "maintenance"),
       () => maintenanceStep(registry2, input2, assertCurrent),
       { retries: 0 }
     );
@@ -40962,12 +41083,12 @@ var KnowledgeMaintenanceState = class {
 // backend/src/knowledge-registry.ts
 var import_node_crypto13 = require("node:crypto");
 var import_node_fs13 = require("node:fs");
-var import_promises15 = require("node:fs/promises");
-var import_node_path27 = require("node:path");
+var import_promises16 = require("node:fs/promises");
+var import_node_path28 = require("node:path");
 
 // orca/src/main/filesystem/owner-only-durable-file-write.ts
-var import_promises14 = require("node:fs/promises");
-var import_node_path26 = require("node:path");
+var import_promises15 = require("node:fs/promises");
+var import_node_path27 = require("node:path");
 
 // orca/src/shared/secure-storage/secure-path-hardening-report.ts
 var consoleReporter = (entry) => {
@@ -41092,13 +41213,13 @@ function securityFor(targetPath) {
 var WINDOWS_STAGING_FOLDER = ".owner-only-staging";
 var stagingReady = /* @__PURE__ */ new Map();
 async function writeOwnerOnlyFileDurable(finalPath, contents) {
-  const directory2 = (0, import_node_path26.dirname)(finalPath);
-  await (0, import_promises14.mkdir)(directory2, { recursive: true, mode: 448 });
+  const directory2 = (0, import_node_path27.dirname)(finalPath);
+  await (0, import_promises15.mkdir)(directory2, { recursive: true, mode: 448 });
   const windows = process.platform === "win32";
-  const tmpPath = windows ? durableWriteTempPath((0, import_node_path26.join)(await windowsStaging(directory2), (0, import_node_path26.basename)(finalPath))) : durableWriteTempPath(finalPath);
+  const tmpPath = windows ? durableWriteTempPath((0, import_node_path27.join)(await windowsStaging(directory2), (0, import_node_path27.basename)(finalPath))) : durableWriteTempPath(finalPath);
   let renamed = false;
   try {
-    const handle = await (0, import_promises14.open)(tmpPath, "wx", 384);
+    const handle = await (0, import_promises15.open)(tmpPath, "wx", 384);
     try {
       await handle.writeFile(contents, "utf-8");
       await handle.sync();
@@ -41113,7 +41234,7 @@ async function writeOwnerOnlyFileDurable(finalPath, contents) {
     await syncDirectory(directory2);
   } finally {
     if (!renamed) {
-      await (0, import_promises14.rm)(tmpPath, { force: true }).catch(() => {
+      await (0, import_promises15.rm)(tmpPath, { force: true }).catch(() => {
       });
     }
   }
@@ -41121,26 +41242,26 @@ async function writeOwnerOnlyFileDurable(finalPath, contents) {
 function windowsStaging(directory2) {
   let ready = stagingReady.get(directory2);
   if (!ready) {
-    ready = prepareWindowsStaging((0, import_node_path26.join)(directory2, WINDOWS_STAGING_FOLDER));
+    ready = prepareWindowsStaging((0, import_node_path27.join)(directory2, WINDOWS_STAGING_FOLDER));
     stagingReady.set(directory2, ready);
     ready.catch(() => stagingReady.delete(directory2));
   }
   return ready;
 }
 async function prepareWindowsStaging(staging) {
-  await (0, import_promises14.mkdir)(staging, { recursive: true });
+  await (0, import_promises15.mkdir)(staging, { recursive: true });
   if (!await restrictWindowsDirectory(staging) && windowsSecurityLoaded()) {
     throw new Error(`Could not restrict ${staging} to its owner`);
   }
-  await removeStaleOwnerOnlyStaging((0, import_node_path26.dirname)(staging));
+  await removeStaleOwnerOnlyStaging((0, import_node_path27.dirname)(staging));
   return staging;
 }
 async function removeStaleOwnerOnlyStaging(directory2) {
-  const staging = (0, import_node_path26.join)(directory2, WINDOWS_STAGING_FOLDER);
+  const staging = (0, import_node_path27.join)(directory2, WINDOWS_STAGING_FOLDER);
   const own2 = `.${process.pid}.`;
-  for (const name2 of await (0, import_promises14.readdir)(staging).catch(() => [])) {
+  for (const name2 of await (0, import_promises15.readdir)(staging).catch(() => [])) {
     if (name2.endsWith(".tmp") && !name2.includes(own2)) {
-      await (0, import_promises14.rm)((0, import_node_path26.join)(staging, name2), { force: true }).catch(() => {
+      await (0, import_promises15.rm)((0, import_node_path27.join)(staging, name2), { force: true }).catch(() => {
       });
     }
   }
@@ -41168,16 +41289,16 @@ var KnowledgeRegistry = class _KnowledgeRegistry {
   maintenance;
   static async open(directory2, provision = false) {
     return provision ? withFileTransactionLock(
-      (0, import_node_path27.join)((0, import_node_path27.resolve)(directory2), "registry.sqlite"),
+      (0, import_node_path28.join)((0, import_node_path28.resolve)(directory2), "registry.sqlite"),
       () => _KnowledgeRegistry.openUnlocked(directory2, true)
     ) : _KnowledgeRegistry.openUnlocked(directory2, false);
   }
   static async openUnlocked(directory2, provision) {
-    const root = (0, import_node_path27.resolve)(directory2);
-    const path = (0, import_node_path27.join)(root, "registry.sqlite");
+    const root = (0, import_node_path28.resolve)(directory2);
+    const path = (0, import_node_path28.join)(root, "registry.sqlite");
     let exists = true;
     try {
-      const info = await (0, import_promises15.lstat)(path);
+      const info = await (0, import_promises16.lstat)(path);
       if (!info.isFile() || info.isSymbolicLink() || info.nlink !== 1) {
         throw new Error("Knowledge registry is not a regular file");
       }
@@ -41189,7 +41310,7 @@ var KnowledgeRegistry = class _KnowledgeRegistry {
     }
     if (!exists) {
       try {
-        await (0, import_promises15.lstat)((0, import_node_path27.join)(root, "registry.id"));
+        await (0, import_promises16.lstat)((0, import_node_path28.join)(root, "registry.id"));
         throw new Error("Knowledge registry disappeared; recovery review required");
       } catch (error62) {
         if (!isDefinitiveAbsence(error62)) {
@@ -41199,9 +41320,9 @@ var KnowledgeRegistry = class _KnowledgeRegistry {
       if (!provision) {
         return null;
       }
-      await (0, import_promises15.mkdir)(root, { recursive: true, mode: 448 });
+      await (0, import_promises16.mkdir)(root, { recursive: true, mode: 448 });
     }
-    if (await (0, import_promises15.realpath)(root) !== root) {
+    if (await (0, import_promises16.realpath)(root) !== root) {
       throw new Error("Knowledge registry directory must not be linked");
     }
     const db = new sync_database_default(path, { fileMustExist: exists });
@@ -41220,20 +41341,20 @@ var KnowledgeRegistry = class _KnowledgeRegistry {
           db.exec("ROLLBACK");
           throw error62;
         }
-        await writeOwnerOnlyFileDurable((0, import_node_path27.join)(root, "registry.id"), identity4);
+        await writeOwnerOnlyFileDurable((0, import_node_path28.join)(root, "registry.id"), identity4);
       }
       const identity3 = db.prepare("SELECT id,version FROM registry_identity").get();
-      const sentinelStat = await (0, import_promises15.lstat)((0, import_node_path27.join)(root, "registry.id"));
+      const sentinelStat = await (0, import_promises16.lstat)((0, import_node_path28.join)(root, "registry.id"));
       if (!sentinelStat.isFile() || sentinelStat.isSymbolicLink() || sentinelStat.nlink !== 1) {
         throw new Error("Knowledge registry sentinel is not a regular file");
       }
-      const sentinel = await (0, import_promises15.readFile)((0, import_node_path27.join)(root, "registry.id"), "utf8");
+      const sentinel = await (0, import_promises16.readFile)((0, import_node_path28.join)(root, "registry.id"), "utf8");
       if (!identity3 || identity3.id !== sentinel) {
         throw new Error("Knowledge registry identity mismatch; recovery review required");
       }
       migrateKnowledgeMaintenanceState(db, identity3.version);
       hardenSqliteDatabaseFiles(path);
-      const stamp3 = await (0, import_promises15.lstat)(path, { bigint: true });
+      const stamp3 = await (0, import_promises16.lstat)(path, { bigint: true });
       return new _KnowledgeRegistry(root, db, { dev: stamp3.dev, ino: stamp3.ino, id: sentinel });
     } catch (error62) {
       db.close();
@@ -41241,9 +41362,9 @@ var KnowledgeRegistry = class _KnowledgeRegistry {
     }
   }
   assertCurrent() {
-    const path = (0, import_node_path27.join)(this.directory, "registry.sqlite");
+    const path = (0, import_node_path28.join)(this.directory, "registry.sqlite");
     const stamp3 = (0, import_node_fs13.lstatSync)(path, { bigint: true });
-    const sentinel = (0, import_node_path27.join)(this.directory, "registry.id");
+    const sentinel = (0, import_node_path28.join)(this.directory, "registry.id");
     const marker = (0, import_node_fs13.lstatSync)(sentinel);
     if (!stamp3.isFile() || stamp3.nlink !== 1n || stamp3.dev !== this.identity.dev || stamp3.ino !== this.identity.ino || (0, import_node_fs13.realpathSync)(path) !== path || !marker.isFile() || marker.nlink !== 1 || marker.size > 128 || (0, import_node_fs13.readFileSync)(sentinel, "utf8") !== this.identity.id) {
       throw new Error("Knowledge registry identity changed; recovery review required");
@@ -41266,21 +41387,21 @@ var KnowledgeRegistry = class _KnowledgeRegistry {
     } : null;
   }
   async configure(input2) {
-    if (!(0, import_node_path27.isAbsolute)(input2.folder)) {
+    if (!(0, import_node_path28.isAbsolute)(input2.folder)) {
       throw new Error("Choose an absolute Knowledge folder on this computer");
     }
-    const folder = (0, import_node_path27.resolve)(input2.folder);
+    const folder = (0, import_node_path28.resolve)(input2.folder);
     try {
-      const info = await (0, import_promises15.lstat)(folder);
-      if (!info.isDirectory() || info.isSymbolicLink() || await (0, import_promises15.realpath)(folder) !== folder) {
+      const info = await (0, import_promises16.lstat)(folder);
+      if (!info.isDirectory() || info.isSymbolicLink() || await (0, import_promises16.realpath)(folder) !== folder) {
         throw new Error("Knowledge folder must be a real directory");
       }
     } catch (error62) {
       if (!input2.create || !isDefinitiveAbsence(error62)) {
         throw error62;
       }
-      await (0, import_promises15.mkdir)(folder, { recursive: true, mode: 448 });
-      if (await (0, import_promises15.realpath)(folder) !== folder) {
+      await (0, import_promises16.mkdir)(folder, { recursive: true, mode: 448 });
+      if (await (0, import_promises16.realpath)(folder) !== folder) {
         throw new Error("Knowledge folder must not contain symbolic links");
       }
     }
@@ -41304,7 +41425,7 @@ var KnowledgeRegistry = class _KnowledgeRegistry {
     if (!existing && !registered) {
       for (const name2 of ["vault.json", "private", "conversations"]) {
         try {
-          await (0, import_promises15.lstat)((0, import_node_path27.join)(folder, name2));
+          await (0, import_promises16.lstat)((0, import_node_path28.join)(folder, name2));
           throw new Error(
             "Knowledge folder contains unregistered storage; recovery or import review required"
           );
@@ -41379,7 +41500,7 @@ var KnowledgeRegistry = class _KnowledgeRegistry {
         generation: 0,
         publicationId: row.publication_id
       },
-      statePath: (0, import_node_path27.join)(this.directory, "stores", vaultId, "state.sqlite")
+      statePath: (0, import_node_path28.join)(this.directory, "stores", vaultId, "state.sqlite")
     };
   }
   ready(vaultId) {
@@ -41399,105 +41520,6 @@ var KnowledgeRegistry = class _KnowledgeRegistry {
     this.db.close();
   }
 };
-
-// backend/src/knowledge-folder-browser.ts
-var import_node_crypto14 = require("node:crypto");
-var import_promises16 = require("node:fs/promises");
-var import_node_path28 = require("node:path");
-var maxDepth = 16;
-var maxPreviewBytes = 256 * 1024;
-function hiddenPartition(path, browseOnly) {
-  const [root, child] = path.toLowerCase().split("/", 2);
-  return root === "conversations" || root === "vault.json" || root === "private" && (!browseOnly || child === "artifacts");
-}
-var textFile = /\.(?:md|markdown|txt)$/i;
-function visibleName(name2) {
-  return Boolean(name2) && !name2.startsWith(".") && !/[. ]$|[\\:\x00-\x1f\x7f]/.test(name2);
-}
-function isVisiblePath(path, browseOnly) {
-  if (typeof path !== "string" || path.length > 512) {
-    return false;
-  }
-  const parts = path.split("/");
-  return parts.length <= maxDepth && parts.every(visibleName) && !hiddenPartition(path, browseOnly);
-}
-async function assertBrowseVault(root, vaultId) {
-  const manifest = JSON.parse(
-    (await readKnowledgeFile(root, "vault.json", 64 * 1024)).toString("utf8")
-  );
-  if (manifest?.vaultId !== vaultId) {
-    throw new Error("Knowledge folder identity has changed; refresh and try again");
-  }
-}
-async function listFolderDocuments(root, input2, signal, browseOnly = false) {
-  const { directory: directory2 } = input2;
-  if (directory2 !== "" && !isVisiblePath(directory2, browseOnly)) {
-    throw new Error("Only visible Knowledge folders can be browsed");
-  }
-  const prefix = directory2 ? `${directory2}/` : "";
-  const checkedDirectory = async () => (0, import_node_path28.dirname)(await checkedKnowledgePath(root, `${prefix}_`));
-  const path = await checkedDirectory();
-  const before = await (0, import_promises16.lstat)(path, { bigint: true });
-  const entries2 = [];
-  for await (const entry of await (0, import_promises16.opendir)(path)) {
-    signal.throwIfAborted();
-    const relative2 = prefix + entry.name;
-    if (!isVisiblePath(relative2, browseOnly)) {
-      continue;
-    }
-    if (entry.isDirectory() || entry.isFile() && textFile.test(relative2)) {
-      entries2.push({ path: relative2, folder: entry.isDirectory() });
-    }
-  }
-  const after = await (0, import_promises16.lstat)(await checkedDirectory(), { bigint: true });
-  if (before.dev !== after.dev || before.ino !== after.ino) {
-    throw new Error("Knowledge directory changed during browse; refresh and try again");
-  }
-  return entries2.sort(
-    (a, b2) => Number(b2.folder) - Number(a.folder) || a.path.localeCompare(b2.path)
-  );
-}
-async function listFolderRecords(root, input2, signal) {
-  const folders = [""];
-  const records = [];
-  const normalize = (value) => value.normalize("NFKC").toLowerCase();
-  const query = normalize(input2.query ?? "").trim();
-  for (let directory2 = folders.pop(); directory2 !== void 0; directory2 = folders.pop()) {
-    const entries2 = await listFolderDocuments(root, { directory: directory2 }, signal, true);
-    for (const { path, folder } of entries2) {
-      if (folder) {
-        folders.push(path);
-      } else {
-        const title = (0, import_node_path28.basename)(path).replace(textFile, "").replace(/[-_]+/g, " ").trim();
-        if (normalize(title).includes(query) || normalize(path).includes(query)) {
-          records.push({ id: path, path, title });
-        }
-      }
-    }
-  }
-  const snapshot = (0, import_node_crypto14.createHash)("sha256").update(JSON.stringify(records)).digest("hex");
-  if (input2.snapshot && input2.snapshot !== snapshot) {
-    throw new Error("Knowledge catalog snapshot changed; restart paging");
-  }
-  const end = input2.offset + 50;
-  return {
-    records: records.slice(input2.offset, end),
-    total: records.length,
-    snapshot,
-    nextOffset: end < records.length ? end : null,
-    coverage: { complete: true }
-  };
-}
-async function assertFolderDocument(root, path, browseOnly = false) {
-  if (!isVisiblePath(path, browseOnly) || !textFile.test(path)) {
-    throw new Error("Only visible Markdown and text files can be previewed");
-  }
-  const bytes = await readKnowledgeFile(root, path, maxPreviewBytes);
-  const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-  if (text.includes("\0")) {
-    throw new Error("The file is not plain text");
-  }
-}
 
 // backend/src/knowledge-worker-service.ts
 function assertAuthority(authority) {
@@ -41639,6 +41661,12 @@ var KnowledgeWorkerService = class {
       await store.authorize(access2);
       access2.assertCurrent();
       return knowledgeAccessStampSchema.parse(stamp3);
+    }
+    if (request.operation === "recordFolder") {
+      if (audience.kind !== "operator") {
+        throw new Error("Only the owner\u2019s Orca view lists Knowledge folders");
+      }
+      return store.listRecordFolder(request.input.directory, request.input.query, access2);
     }
     if (request.operation === "recordLocation") {
       if (audience.kind !== "operator") {

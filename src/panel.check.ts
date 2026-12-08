@@ -7,42 +7,6 @@ const binding = {
   revision: 1,
   writesEnabled: true,
 };
-const records = {
-  records: [
-    {
-      id: "garden-project",
-      title: "Community garden",
-      path: "projects/community-garden.md",
-      revision: 1,
-      hash: "0123456789abcdef",
-      kind: "page",
-      type: "project",
-    },
-    {
-      id: "garden-season",
-      title: "Season planning",
-      path: "wiki/planning/season.md",
-      revision: 1,
-      hash: "0123456789abcdef",
-      kind: "page",
-      type: "analysis",
-    },
-    {
-      id: "garden-preference",
-      title: "The Seedling demo uses short answers",
-      path: "claims/0702c39a-379c-4907-bac3-0f242960fc1e.md",
-      revision: 1,
-      hash: "0123456789abcdef",
-      kind: "claim",
-      type: "preference",
-    },
-  ],
-  total: 3,
-  nextOffset: null,
-  snapshot: "0".repeat(64),
-  coverage: { complete: true },
-};
-
 export default defineCheck({
   "folder not configured": { requests: { "knowledge.bots": [], "knowledge.binding": null } },
   "configured folder": {
@@ -58,7 +22,11 @@ export default defineCheck({
   },
   "saved records": {
     persisted: { plugin: {}, workspace: { section: "records" } },
-    requests: { "knowledge.bots": [], "knowledge.binding": binding, "knowledge.browse": records },
+    requests: {
+      "knowledge.bots": [],
+      "knowledge.binding": binding,
+      "knowledge.recordFolder": { entries: [{ path: "projects", folder: true }], complete: true },
+    },
   },
   "configure folder": {
     persisted: { plugin: {}, workspace: { section: "configure" } },

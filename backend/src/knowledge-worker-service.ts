@@ -40,7 +40,12 @@ export class KnowledgeWorkerService {
     return registry
   }
 
-  async handle(request: KnowledgeWorkerRequest & { writerBotId?: string }): Promise<unknown> {
+  async handle(
+    request: (KnowledgeWorkerRequest | (Pick<KnowledgeWorkerRequest, 'registryDirectory' | 'authority'> & {
+      operation: 'recordFolder'
+      input: { directory: string; query: string }
+    })) & { writerBotId?: string }
+  ): Promise<unknown> {
     const { authority } = request
     assertAuthority(authority)
     const memoryFlush = authority.memoryFlush
@@ -198,6 +203,12 @@ export class KnowledgeWorkerService {
       await store.authorize(access)
       access.assertCurrent()
       return knowledgeAccessStampSchema.parse(stamp)
+    }
+    if (request.operation === 'recordFolder') {
+      if (audience.kind !== 'operator') {
+        throw new Error('Only the owner’s Orca view lists Knowledge folders')
+      }
+      return store.listRecordFolder(request.input.directory, request.input.query, access)
     }
     if (request.operation === 'recordLocation') {
       if (audience.kind !== 'operator') {

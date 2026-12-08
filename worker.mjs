@@ -60,23 +60,16 @@ export default function activate(orca) {
     signal.throwIfAborted();
     return binding;
   };
-  handle("knowledge.browse", async (store, input, _botId, signal) => {
+  handle("knowledge.recordFolder", async (store, input, _botId, signal) => {
     const binding = await currentFolder(store, input, signal);
-    const { query, offset, limit, snapshot } = input;
-    if (
-      !Number.isSafeInteger(offset) ||
-      offset < 0 ||
-      (query !== undefined && typeof query !== "string")
-    ) {
-      throw new Error("Invalid Knowledge search or page offset");
+    const { directory, query } = input;
+    if (typeof directory !== "string" || typeof query !== "string") {
+      throw new Error("Invalid Knowledge folder or search");
     }
     const result = binding.browseOnly
-      ? await engine.listFolderRecords(binding.folder, { query, offset, snapshot }, signal)
+      ? await engine.listFolderRecords(binding.folder, directory, query, signal)
       : await store.call(
-          {
-            operation: "query",
-            input: { operation: query ? "grep" : "records", query, offset, limit, snapshot },
-          },
+          { operation: "recordFolder", input: { directory, query } },
           signal,
         );
     await currentFolder(store, input, signal);

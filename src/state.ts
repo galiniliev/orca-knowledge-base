@@ -13,7 +13,6 @@ type LocalBot = { id: string; name: string };
 type Scope = { botId?: string };
 type BindingStamp = Pick<Binding, "vaultId" | "revision">;
 type WorkspaceLink = { id: string; name: string };
-type BrowseInput = Scope & BindingStamp & { query?: string; limit: number; offset: number; snapshot?: string };
 
 declare module "orca" {
   interface PluginRequests {
@@ -38,21 +37,18 @@ declare module "orca" {
       input: Scope & BindingStamp & { directory: string };
       output: FolderEntry[];
     };
+    "knowledge.recordFolder": {
+      input: Scope & BindingStamp & { directory: string; query: string };
+      output: { entries: FolderEntry[]; complete: boolean };
+    };
     "knowledge.openFile": {
       input: Scope &
         BindingStamp & ({ path: string } | { record: { id: string; expectedHash: string } });
       output: { opened: true } | { opened: false; reason: "no-workspace" | "unsupported" };
     };
-    "knowledge.browse": { input: BrowseInput; output: unknown };
   }
 }
 
-export type FileRow = {
-  id: string;
-  hash?: string;
-  path: string;
-  title: string;
-};
 export const binding = atom<Binding | null>(null);
 export const folder = atom("");
 export const workspaceLink = atom<WorkspaceLink | null>(null);
@@ -145,48 +141,17 @@ export function changeSection(value: string): void {
   }
 }
 export const error = atom<string | null>(null);
-export const notice = atom<string | null>(null);
 export const incomplete = atom(false);
 export const busy = atom(false);
-export const files = atom<FileRow[]>([]);
 export const directories = atom<ReadonlyMap<string, FolderEntry[]>>(new Map());
 const pendingDirectories = new Map<string, symbol>();
 export const selectedFile = atom("");
 export const fileOpenNotice = atom<string | null>(null);
 let fileOpenSequence = 0;
 export const expandedFolders = atom<string[]>([]);
-export const nextOffset = atom<number | null>(null);
-export const snapshot = atom<string | null>(null);
-export const total = atom(0);
 let listedQuery = "";
 let sequence = 0;
-let requestSequence = 0;
 let pendingConfiguration: { key: string; requestId: string } | null = null;
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-function object(value: unknown): Record<string, unknown> {
-  if (!isObject(value)) {
-    throw new Error("Knowledge returned an invalid response");
-  }
-  return value;
-}
-
-function text(value: unknown): string {
-  if (typeof value !== "string") {
-    throw new Error("Knowledge returned an invalid text field");
-  }
-  return value;
-}
-
-function number(value: unknown): number {
-  if (typeof value !== "number" || !Number.isSafeInteger(value)) {
-    throw new Error("Knowledge returned an invalid numeric field");
-  }
-  return value;
-}
 
 function fail(reason: unknown): void {
   set(error, reason instanceof Error ? reason.message : String(reason));
@@ -198,7 +163,6 @@ export function remoteContextUnavailable(): boolean {
 
 export async function refresh(): Promise<void> {
   const current = ++sequence;
-  ++requestSequence;
   const bot = read(selectedBot);
   if (!manualScope || bot === undefined) {
     set(botScope, bot === undefined ? read(savedScope) : bot?.host === "local" ? bot.id : "");
@@ -206,14 +170,12 @@ export async function refresh(): Promise<void> {
   set(binding, null);
   set(workspaceLink, null);
   resetFolderPicker();
-  set(files, []);
   set(directories, new Map());
   pendingDirectories.clear();
   set(selectedFile, "");
   set(fileOpenNotice, null);
   ++fileOpenSequence;
   set(error, null);
-  set(notice, null);
   set(incomplete, false);
   listedQuery = "";
   set(busy, !remoteContextUnavailable());
@@ -233,15 +195,12 @@ export async function refresh(): Promise<void> {
     set(writesEnabled, result?.writesEnabled ?? false);
     set(query, "");
     set(expandedFolders, []);
-    set(snapshot, null);
-    set(nextOffset, null);
-    set(total, 0);
     if (result?.state === "ready") {
       if (read(section) === "browse") {
         void loadWorkspaceLink(result, current);
         await loadDirectory("");
       } else if (read(section) === "records") {
-        await browse(false, current);
+        await loadDirectory("");
       }
     }
   } catch (reason) {
@@ -339,14 +298,21 @@ async function loadDirectory(directory: string): Promise<void> {
   pendingDirectories.set(directory, token);
   set(error, null);
   try {
-    const entries = await plugin.request("knowledge.files", {
-      ...scope(),
-      vaultId: selected.vaultId,
-      revision: selected.revision,
-      directory,
-    });
+    const data = { ...scope(), vaultId: selected.vaultId, revision: selected.revision, directory };
+    const view = read(section);
+    const result =
+      view === "records"
+        ? await plugin.request("knowledge.recordFolder", { ...data, query: listedQuery })
+        : { entries: await plugin.request("knowledge.files", data), complete: true };
     const expanded = read(expandedFolders);
-    if (generation === sequence && (!directory || expanded.includes(folderKey(directory)))) {
+    if (
+      generation === sequence &&
+      pendingDirectories.get(directory) === token &&
+      view === read(section) &&
+      (!directory || expanded.includes(folderKey(directory)))
+    ) {
+      const { entries } = result;
+      if (!result.complete) set(incomplete, true);
       const next = new Map(read(directories)).set(directory, entries);
       if (!fitsSidebarTree(folderTree(next, expanded))) {
         throw new Error(
@@ -358,7 +324,7 @@ async function loadDirectory(directory: string): Promise<void> {
       set(directories, next);
     }
   } catch (reason) {
-    if (generation === sequence) {
+    if (generation === sequence && pendingDirectories.get(directory) === token) {
       set(
         expandedFolders,
         read(expandedFolders).filter((key) => key !== folderKey(directory)),
@@ -372,113 +338,36 @@ async function loadDirectory(directory: string): Promise<void> {
   }
 }
 
-export async function browse(append = false, current = sequence): Promise<void> {
-  const selected = read(binding);
-  if (selected?.state !== "ready" || read(section) !== "records") {
-    return;
-  }
-  const request = ++requestSequence;
+export async function searchRecords(): Promise<void> {
+  if (read(busy) || read(section) !== "records") return;
+  const generation = sequence;
+  listedQuery = read(query).trim();
+  pendingDirectories.clear();
+  set(directories, new Map());
+  set(expandedFolders, []);
+  set(selectedFile, "");
+  set(fileOpenNotice, null);
+  set(incomplete, false);
+  ++fileOpenSequence;
   set(busy, true);
-  set(error, null);
   try {
-    const term = read(query).trim();
-    let replace = !append || term !== listedQuery;
-    let updated = false;
-    const load = (offset: number, observedSnapshot?: string) => {
-      const data = {
-        ...scope(),
-        vaultId: selected.vaultId,
-        revision: selected.revision,
-        ...(term ? { query: term } : {}),
-        limit: 50,
-        offset,
-        ...(observedSnapshot ? { snapshot: observedSnapshot } : {}),
-      };
-      return plugin.request("knowledge.browse", data);
-    };
-    let response: unknown;
-    try {
-      response = await load(
-        replace ? 0 : (read(nextOffset) ?? 0),
-        replace ? undefined : (read(snapshot) ?? undefined),
-      );
-    } catch (reason) {
-      const message = reason instanceof Error ? reason.message : String(reason);
-      if (replace || !message.includes("Knowledge catalog snapshot changed; restart paging")) {
-        throw reason;
-      }
-      if (current !== sequence || request !== requestSequence) {
-        return;
-      }
-      replace = true;
-      updated = true;
-      response = await load(0);
-    }
-    const result = object(response);
-    if (current !== sequence || request !== requestSequence) {
-      return;
-    }
-    if (!Array.isArray(result.records)) {
-      throw new Error("Knowledge returned an invalid file list");
-    }
-    const rows = result.records.map((value) => {
-      const item = object(value);
-      return {
-        id: text(item.id),
-        ...(selected.browseOnly ? {} : { hash: text(item.hash) }),
-        path: text(item.path),
-        title: text(item.title),
-      };
-    });
-    const roots = (items: FileRow[]) =>
-      items.flatMap((item) =>
-        item.path.includes("/") ? [`folder:/${item.path.split("/")[0]}`] : [],
-      );
-    const previousRoots = new Set(roots(read(files)));
-    set(files, replace ? rows : [...read(files), ...rows]);
-    listedQuery = term;
-    set(notice, updated ? "Knowledge changed. The file list has been refreshed." : null);
-    set(expandedFolders, [
-      ...new Set([
-        ...read(expandedFolders),
-        ...roots(rows).filter((key) => !previousRoots.has(key)),
-      ]),
-    ]);
-    set(nextOffset, result.nextOffset === null ? null : number(result.nextOffset));
-    set(snapshot, text(result.snapshot));
-    set(total, number(result.total));
-    if (replace) {
-      set(selectedFile, "");
-      set(fileOpenNotice, null);
-      ++fileOpenSequence;
-    }
-    set(incomplete, object(result.coverage).complete !== true);
-  } catch (reason) {
-    if (current === sequence && request === requestSequence) {
-      fail(reason);
-    }
+    await loadDirectory("");
   } finally {
-    if (current === sequence && request === requestSequence) {
-      set(busy, false);
-    }
+    if (generation === sequence) set(busy, false);
   }
 }
 
 export async function selectFile(key: string): Promise<void> {
   const selected = read(binding);
   if (!selected) return;
-  const record = read(section) === "records";
-  const item = record ? read(files).find((row) => row.id === key) : undefined;
-  const target = item
-    ? item.hash
+  const item = [...read(directories).values()]
+    .flat()
+    .find((entry) => !entry.folder && (entry.id ?? entry.path) === key);
+  if (!item) return;
+  const target =
+    item.id && item.hash
       ? { record: { id: item.id, expectedHash: item.hash } }
-      : { path: item.path }
-    : !record && [...read(directories).values()].some((entries) =>
-        entries.some((entry) => !entry.folder && entry.path === key),
-      )
-      ? { path: key }
-      : null;
-  if (!target) return;
+      : { path: item.path };
   const request = ++fileOpenSequence;
   set(selectedFile, key);
   set(fileOpenNotice, null);
@@ -503,16 +392,6 @@ export async function selectFile(key: string): Promise<void> {
       fail(reason);
     }
   }
-}
-
-export function toggleFolder(key: string, expanded: boolean): void {
-  const next = new Set(read(expandedFolders));
-  if (expanded) {
-    next.add(key);
-  } else {
-    next.delete(key);
-  }
-  set(expandedFolders, [...next]);
 }
 
 export function toggleDirectory(key: string, expanded: boolean): void {

@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { lstat, opendir } from "node:fs/promises";
 import { basename, dirname } from "node:path";
 import { checkedKnowledgePath, readKnowledgeFile } from "./knowledge-files";
@@ -71,40 +70,48 @@ export async function listFolderDocuments(
   );
 }
 
+export function recordFolder<T extends { path: string }>(directory: string, records: Iterable<T>) {
+  const prefix = directory ? `${directory}/` : "";
+  const folders = new Set<string>();
+  const files: (T & { folder: false })[] = [];
+  for (const record of records) {
+    if (!record.path.startsWith(prefix)) continue;
+    const name = record.path.slice(prefix.length);
+    const slash = name.indexOf("/");
+    if (slash >= 0) folders.add(prefix + name.slice(0, slash));
+    else if (name) files.push({ ...record, folder: false });
+  }
+  return [
+    ...[...folders].sort((a, b) => a.localeCompare(b)).map((path) => ({ path, folder: true as const })),
+    ...files.sort((a, b) => a.path.localeCompare(b.path)),
+  ];
+}
+
 export async function listFolderRecords(
   root: string,
-  input: { query?: string; offset: number; snapshot?: string },
+  directory: string,
+  query: string,
   signal: AbortSignal,
 ) {
-  const folders = [""];
-  const records: { id: string; path: string; title: string }[] = [];
   const normalize = (value: string) => value.normalize("NFKC").toLowerCase();
-  const query = normalize(input.query ?? "").trim();
-  for (let directory = folders.pop(); directory !== undefined; directory = folders.pop()) {
-    const entries = await listFolderDocuments(root, { directory }, signal, true);
-    for (const { path, folder } of entries) {
-      if (folder) {
-        folders.push(path);
-      } else {
-        const title = basename(path).replace(textFile, "").replace(/[-_]+/g, " ").trim();
-        if (normalize(title).includes(query) || normalize(path).includes(query)) {
-          records.push({ id: path, path, title });
-        }
-      }
+  const term = normalize(query);
+  const titleOf = (path: string) => basename(path).replace(textFile, "").replace(/[-_]+/g, " ").trim();
+  const matches = (path: string) => normalize(titleOf(path)).includes(term) || normalize(path).includes(term);
+  const hasMatch = async (dir: string): Promise<boolean> => {
+    for (const entry of await listFolderDocuments(root, { directory: dir }, signal, true)) {
+      if (entry.folder ? await hasMatch(entry.path) : matches(entry.path)) return true;
+    }
+    return false;
+  };
+  const entries = [];
+  for (const entry of await listFolderDocuments(root, { directory }, signal, true)) {
+    if (entry.folder) {
+      if (!term || await hasMatch(entry.path)) entries.push(entry);
+    } else if (matches(entry.path)) {
+      entries.push({ ...entry, title: titleOf(entry.path) });
     }
   }
-  const snapshot = createHash("sha256").update(JSON.stringify(records)).digest("hex");
-  if (input.snapshot && input.snapshot !== snapshot) {
-    throw new Error("Knowledge catalog snapshot changed; restart paging");
-  }
-  const end = input.offset + 50;
-  return {
-    records: records.slice(input.offset, end),
-    total: records.length,
-    snapshot,
-    nextOffset: end < records.length ? end : null,
-    coverage: { complete: true },
-  };
+  return { entries, complete: true };
 }
 
 export async function assertFolderDocument(root: string, path: unknown, browseOnly = false) {

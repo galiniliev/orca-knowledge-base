@@ -1,3 +1,5 @@
+import { recordFolder } from './knowledge-folder-browser'
+import { searchKnowledgeKeywords } from './knowledge-keyword-index'
 import type { KnowledgeStoreAccess } from './knowledge-store-access'
 import { relinkKnowledgeClaims } from './knowledge-relink'
 import {
@@ -166,6 +168,27 @@ export class KnowledgeStore {
         access.writesEnabled,
         this.opened.journal.guards(access.scope)
       )
+    })
+  }
+
+  listRecordFolder(directory: string, term: string, access: KnowledgeStoreAccess) {
+    return this.run(access, false, async () => {
+      const catalog = await this.catalog(access)
+      const current = catalog.current.filter((record) => record.metadata.lifecycle === 'active')
+      const query = term ? knowledgeQuerySchema.parse({ operation: 'grep', query: term }) : null
+      const records = query?.operation === 'grep'
+        ? searchKnowledgeKeywords(this.opened.db, `${this.opened.manifest.vaultId}:private`, current, query)
+            .map(({ record }) => record)
+        : current
+      return {
+        entries: recordFolder(directory, records.map(({ path, hash, metadata }) => ({
+          path,
+          hash: hash.slice(0, 16),
+          id: metadata.id,
+          title: metadata.title
+        }))),
+        complete: catalog.diagnostics.length === 0
+      }
     })
   }
 
