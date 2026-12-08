@@ -44,9 +44,10 @@ const records = {
 };
 
 export default defineCheck({
-  "folder not configured": { requests: { "knowledge.binding": null } },
+  "folder not configured": { requests: { "knowledge.bots": [], "knowledge.binding": null } },
   "configured folder": {
     requests: {
+      "knowledge.bots": [],
       "knowledge.binding": binding,
       "knowledge.workspace": { id: "seeded-workspace", name: "Fixture workspace" },
       "knowledge.files": [
@@ -57,7 +58,7 @@ export default defineCheck({
   },
   "saved records": {
     persisted: { plugin: {}, workspace: { section: "records" } },
-    requests: { "knowledge.binding": binding, "knowledge.browse": records },
+    requests: { "knowledge.bots": [], "knowledge.binding": binding, "knowledge.browse": records },
   },
   "configure folder": {
     persisted: { plugin: {}, workspace: { section: "configure" } },

@@ -1,7 +1,7 @@
 import { atom, plugin, read, set } from "orca";
 import { fitsSidebarTree, folderKey, folderTree, type FolderEntry } from "./file-tree";
 
-type Binding = {
+export type Binding = {
   vaultId: string;
   folder: string;
   state: string;
@@ -63,7 +63,26 @@ export type FileRow = {
 export const binding = atom<Binding | null>(null);
 export const folder = atom("");
 export const workspaceLink = atom<WorkspaceLink | null>(null);
-export const botScope = atom("knowledge-bot", "", { persist: "workspace" });
+export type SelectedBot = { id: string; host: "local" } | { host: "remote" } | null;
+const savedScope = atom("knowledge-bot", "", { persist: "workspace" });
+export const selectedBot = atom<SelectedBot | undefined>(undefined);
+export const botScope = atom("");
+let manualScope = false;
+
+export function setSelectedBot(bot: SelectedBot): void {
+  const previous = read(selectedBot);
+  if (
+    previous === bot ||
+    (previous &&
+      bot &&
+      previous.host === bot.host &&
+      (previous.host === "remote" || (bot.host === "local" && previous.id === bot.id)))
+  )
+    return;
+  set(selectedBot, bot);
+  manualScope = false;
+  void refresh();
+}
 export const localBots = atom<LocalBot[]>([]);
 export const botListError = atom(false);
 export const folderPicker = atom<FolderListing | null>(null);
@@ -107,6 +126,8 @@ function scope(): Scope {
 
 export function applyBotScope(value: string): void {
   if (read(busy) || (value && !read(localBots).some((bot) => bot.id === value))) return;
+  manualScope = true;
+  if (read(selectedBot) === undefined) set(savedScope, value);
   set(botScope, value);
   void refresh();
 }
@@ -179,9 +200,17 @@ function fail(reason: unknown): void {
   set(error, reason instanceof Error ? reason.message : String(reason));
 }
 
+export function remoteContextUnavailable(): boolean {
+  return read(selectedBot)?.host === "remote" && !manualScope;
+}
+
 export async function refresh(): Promise<void> {
   const current = ++sequence;
   ++requestSequence;
+  const bot = read(selectedBot);
+  if (!manualScope || bot === undefined) {
+    set(botScope, bot === undefined ? read(savedScope) : bot?.host === "local" ? bot.id : "");
+  }
   set(binding, null);
   set(workspaceLink, null);
   closeFolderPicker();
@@ -195,7 +224,12 @@ export async function refresh(): Promise<void> {
   set(notice, null);
   set(incomplete, false);
   listedQuery = "";
-  set(busy, true);
+  set(busy, !remoteContextUnavailable());
+  if (remoteContextUnavailable()) {
+    set(folder, "");
+    set(writesEnabled, false);
+    return;
+  }
   try {
     const result = await plugin.request("knowledge.binding", read(botScope) ? scope() : null);
     if (current !== sequence) {
@@ -231,7 +265,7 @@ export async function refresh(): Promise<void> {
 
 export async function connect(): Promise<void> {
   const current = read(binding);
-  if (read(busy) || !read(folder).trim()) {
+  if (read(busy) || remoteContextUnavailable() || !read(folder).trim()) {
     return;
   }
   const generation = sequence;

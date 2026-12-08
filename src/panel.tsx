@@ -8,6 +8,7 @@ import {
   IconButton,
   Input,
   Markdown,
+  type PanelContext,
   read,
   Select,
   Row,
@@ -21,6 +22,7 @@ import {
 } from "orca";
 import {
   applyBotScope,
+  type Binding,
   botListError,
   browseFolder,
   closeFolderPicker,
@@ -50,6 +52,9 @@ import {
   toggleDirectory,
   toggleFolder,
   refresh,
+  remoteContextUnavailable,
+  setSelectedBot,
+  type SelectedBot,
   preview,
   section,
   total,
@@ -57,19 +62,30 @@ import {
   writesEnabled,
 } from "./state";
 
-export function setup(): void {
-  if (read(section) === "configure") void loadBots();
-  void refresh();
+export function setup(
+  ctx: PanelContext & {
+    readonly selectedBot?: SelectedBot;
+    onSelectedBotChange?(listener: (bot: SelectedBot) => void): { dispose(): void };
+  },
+): void {
+  if (ctx.onSelectedBotChange) ctx.subscriptions.push(ctx.onSelectedBotChange(setSelectedBot));
+  void loadBots();
+  if (ctx.selectedBot !== undefined) setSelectedBot(ctx.selectedBot);
+  else void refresh();
 }
 
 function Configure() {
   const selected = read(binding);
+  const remote = remoteContextUnavailable();
   return (
     <Stack gap="md">
       <Select
         label="Knowledge for"
-        value={read(botScope) || "shared"}
+        value={remote ? "remote" : read(botScope) || "shared"}
         options={[
+          ...(remote
+            ? [{ value: "remote", label: "Selected bot (another host)", disabled: true }]
+            : []),
           { value: "shared", label: "Shared Knowledge" },
           ...read(localBots).map((bot) => ({ value: bot.id, label: bot.name })),
           ...(read(botScope) && !read(localBots).some((bot) => bot.id === read(botScope))
@@ -85,6 +101,18 @@ function Configure() {
           Configure.
         </Text>
       ) : null}
+      {remote ? (
+        <Text>Choose a local bot or Shared Knowledge to configure a folder on this computer.</Text>
+      ) : (
+        <FolderSettings selected={selected} />
+      )}
+    </Stack>
+  );
+}
+
+function FolderSettings({ selected }: { selected: Binding | null }) {
+  return (
+    <>
       <Heading level={3}>
         {read(botScope) ? "Bot Knowledge folder" : "Shared Knowledge folder"}
       </Heading>
@@ -127,7 +155,7 @@ function Configure() {
           folder intact.
         </Text>
       </Callout>
-    </Stack>
+    </>
   );
 }
 
@@ -201,6 +229,15 @@ function FolderPicker() {
 
 function Browse({ records = false }: { records?: boolean }) {
   const searchLabel = "Search records";
+  if (remoteContextUnavailable()) {
+    return (
+      <EmptyState
+        icon="book"
+        title="This bot’s Knowledge is on another host"
+        description="Open Knowledge on the bot’s host or choose a local scope under Configure."
+      />
+    );
+  }
   const selected = read(binding);
   if (!selected && read(busy)) {
     return <Text muted>Loading Knowledge…</Text>;
@@ -393,15 +430,13 @@ export default function Panel() {
           <Text>{read(error)}</Text>
         </Callout>
       ) : null}
-      {read(botScope) ? (
-        <Text muted size="xs">
-          Bot: {read(botScope)}
-        </Text>
-      ) : (
-        <Text muted size="xs">
-          Shared Knowledge
-        </Text>
-      )}
+      <Text muted size="xs">
+        {remoteContextUnavailable()
+          ? "Selected bot · another host"
+          : read(botScope)
+            ? (read(localBots).find((bot) => bot.id === read(botScope))?.name ?? "Bot Knowledge")
+            : "Shared Knowledge"}
+      </Text>
       <Tabs label="Knowledge sections" value={read(section)} onChange={changeSection}>
         <Tab value="browse" label="Browse" icon="folder">
           {read(section) === "browse" ? <Browse /> : null}
