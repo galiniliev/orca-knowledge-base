@@ -67,12 +67,12 @@ try {
   ]);
   await assert.rejects(request("files", { ...stamp, directory: "private/artifacts" }));
   await assert.rejects(request("files", { ...stamp, directory: "", revision: stamp.revision + 1 }));
-  assert.deepEqual(await request("openFile", { ...stamp, id: "private/page.md" }), {
+  assert.deepEqual(await request("openFile", { ...stamp, path: "private/page.md" }), {
     opened: false,
     reason: "no-workspace",
   });
-  await assert.rejects(request("openFile", { ...stamp, id: "conversations/hidden/page.md" }));
-  await assert.rejects(request("openFile", { ...stamp, id: "private/artifacts/source.md" }));
+  await assert.rejects(request("openFile", { ...stamp, path: "conversations/hidden/page.md" }));
+  await assert.rejects(request("openFile", { ...stamp, path: "private/artifacts/source.md" }));
   await assert.rejects(store.query({ operation: "records" }), /browsing only/);
   await assert.rejects(store.savePage({}), /writes are disabled/);
   assert.equal(await readFile(join(folder, "vault.json"), "utf8"), manifest);

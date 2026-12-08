@@ -252,7 +252,6 @@ function Browse({ records = false }: { records?: boolean }) {
               description="Browse shows visible folders and Markdown or text files."
             />
           ) : null}
-          {read(fileOpenNotice) ? <Text muted size="xs">{read(fileOpenNotice)}</Text> : null}
         </>
       ) : (
         <>
@@ -286,14 +285,17 @@ function Browse({ records = false }: { records?: boolean }) {
             </Callout>
           ) : null}
           <Text muted size="xs">
-            {read(files).length} of {read(total)} records · index only
+            {read(files).length} of {read(total)} records · read-only
           </Text>
           {read(files).length ? (
             <Tree
               label="Knowledge records"
               items={knowledgeFileTree(read(files))}
+              selected={read(selectedFile)}
               expanded={read(expandedFolders)}
               onToggle={({ key, expanded }) => toggleFolder(key, expanded)}
+              onSelect={({ key }) => void selectFile(key)}
+              onAction={({ key }) => void selectFile(key)}
             />
           ) : read(busy) ? (
             <Text muted>Loading records…</Text>
@@ -311,6 +313,7 @@ function Browse({ records = false }: { records?: boolean }) {
           ) : null}
         </>
       )}
+      {read(fileOpenNotice) ? <Text muted size="xs">{read(fileOpenNotice)}</Text> : null}
     </Stack>
   );
 }

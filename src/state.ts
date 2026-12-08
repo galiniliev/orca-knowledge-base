@@ -39,7 +39,8 @@ declare module "orca" {
       output: FolderEntry[];
     };
     "knowledge.openFile": {
-      input: Scope & BindingStamp & { id: string };
+      input: Scope &
+        BindingStamp & ({ path: string } | { record: { id: string; expectedHash: string } });
       output: { opened: true } | { opened: false; reason: "no-workspace" | "unsupported" };
     };
     "knowledge.browse": { input: BrowseInput; output: unknown };
@@ -48,6 +49,7 @@ declare module "orca" {
 
 export type FileRow = {
   id: string;
+  hash: string;
   path: string;
   title: string;
 };
@@ -421,6 +423,7 @@ export async function browse(append = false, current = sequence): Promise<void> 
       const item = object(value);
       return {
         id: text(item.id),
+        hash: text(item.hash),
         path: text(item.path),
         title: text(item.title),
       };
@@ -442,6 +445,11 @@ export async function browse(append = false, current = sequence): Promise<void> 
     set(nextOffset, result.nextOffset === null ? null : number(result.nextOffset));
     set(snapshot, text(result.snapshot));
     set(total, number(result.total));
+    if (replace) {
+      set(selectedFile, "");
+      set(fileOpenNotice, null);
+      ++fileOpenSequence;
+    }
     set(incomplete, object(result.coverage).complete !== true);
   } catch (reason) {
     if (current === sequence && request === requestSequence) {
@@ -456,14 +464,17 @@ export async function browse(append = false, current = sequence): Promise<void> 
 
 export async function selectFile(key: string): Promise<void> {
   const selected = read(binding);
-  if (
-    !selected ||
-    ![...read(directories).values()].some((entries) =>
-      entries.some((entry) => !entry.folder && entry.path === key),
-    )
-  ) {
-    return;
-  }
+  if (!selected) return;
+  const record = read(section) === "records";
+  const item = record ? read(files).find((row) => row.id === key) : undefined;
+  const target = item
+    ? { record: { id: item.id, expectedHash: item.hash } }
+    : !record && [...read(directories).values()].some((entries) =>
+        entries.some((entry) => !entry.folder && entry.path === key),
+      )
+      ? { path: key }
+      : null;
+  if (!target) return;
   const request = ++fileOpenSequence;
   set(selectedFile, key);
   set(fileOpenNotice, null);
@@ -471,7 +482,7 @@ export async function selectFile(key: string): Promise<void> {
   try {
     const result = await plugin.request("knowledge.openFile", {
       ...scope(),
-      id: key,
+      ...target,
       vaultId: selected.vaultId,
       revision: selected.revision,
     });

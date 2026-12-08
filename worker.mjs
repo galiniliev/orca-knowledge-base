@@ -87,11 +87,28 @@ export default function activate(orca) {
   files("knowledge.files", engine.listFolderDocuments);
   handle("knowledge.openFile", async (store, input, _botId, signal) => {
     const binding = await currentFolder(store, input, signal);
-    await engine.assertFolderDocument(binding.folder, input.id, binding.browseOnly);
     const workspace = await containingWorkspace(orca, binding.folder);
+    let document = input.path;
+    if (input.record !== undefined) {
+      const { id, expectedHash } = input.record ?? {};
+      if (
+        typeof id !== "string" ||
+        typeof expectedHash !== "string" ||
+        !/^[0-9a-f]{16,64}$/.test(expectedHash)
+      ) {
+        throw new Error("Open a Knowledge record using its observed ID and hash");
+      }
+      const location = await store.call(
+        { operation: "recordLocation", input: { id, expectedHash } },
+        signal,
+      );
+      document = join("private", location.path);
+    } else {
+      await engine.assertFolderDocument(binding.folder, document, binding.browseOnly);
+    }
     await currentFolder(store, input, signal);
     if (!workspace) return { opened: false, reason: "no-workspace" };
-    const path = relative(workspace.path, join(binding.folder, input.id)).split(sep).join("/");
+    const path = relative(workspace.path, join(binding.folder, document)).split(sep).join("/");
     try {
       return await orca.host.call("editor.open", {
         workspaceId: workspace.id,
