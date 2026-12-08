@@ -8947,6 +8947,7 @@ __export(knowledge_worker_service_exports, {
   assertBrowseVault: () => assertBrowseVault,
   assertFolderDocument: () => assertFolderDocument,
   listFolderDocuments: () => listFolderDocuments,
+  listFolderRecords: () => listFolderRecords,
   withFileTransactionLock: () => withFileTransactionLock
 });
 module.exports = __toCommonJS(knowledge_worker_service_exports);
@@ -41400,6 +41401,7 @@ var KnowledgeRegistry = class _KnowledgeRegistry {
 };
 
 // backend/src/knowledge-folder-browser.ts
+var import_node_crypto14 = require("node:crypto");
 var import_promises16 = require("node:fs/promises");
 var import_node_path28 = require("node:path");
 var maxDepth = 16;
@@ -41454,6 +41456,37 @@ async function listFolderDocuments(root, input2, signal, browseOnly = false) {
   return entries2.sort(
     (a, b2) => Number(b2.folder) - Number(a.folder) || a.path.localeCompare(b2.path)
   );
+}
+async function listFolderRecords(root, input2, signal) {
+  const folders = [""];
+  const records = [];
+  const normalize = (value) => value.normalize("NFKC").toLowerCase();
+  const query = normalize(input2.query ?? "").trim();
+  for (let directory2 = folders.pop(); directory2 !== void 0; directory2 = folders.pop()) {
+    const entries2 = await listFolderDocuments(root, { directory: directory2 }, signal, true);
+    for (const { path, folder } of entries2) {
+      if (folder) {
+        folders.push(path);
+      } else {
+        const title = (0, import_node_path28.basename)(path).replace(textFile, "").replace(/[-_]+/g, " ").trim();
+        if (normalize(title).includes(query) || normalize(path).includes(query)) {
+          records.push({ id: path, path, title });
+        }
+      }
+    }
+  }
+  const snapshot = (0, import_node_crypto14.createHash)("sha256").update(JSON.stringify(records)).digest("hex");
+  if (input2.snapshot && input2.snapshot !== snapshot) {
+    throw new Error("Knowledge catalog snapshot changed; restart paging");
+  }
+  const end = input2.offset + 50;
+  return {
+    records: records.slice(input2.offset, end),
+    total: records.length,
+    snapshot,
+    nextOffset: end < records.length ? end : null,
+    coverage: { complete: true }
+  };
 }
 async function assertFolderDocument(root, path, browseOnly = false) {
   if (!isVisiblePath(path, browseOnly) || !textFile.test(path)) {
@@ -41646,5 +41679,6 @@ var KnowledgeWorkerService = class {
   assertBrowseVault,
   assertFolderDocument,
   listFolderDocuments,
+  listFolderRecords,
   withFileTransactionLock
 });

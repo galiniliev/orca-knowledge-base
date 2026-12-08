@@ -164,7 +164,6 @@ function FolderSettings({ selected }: { selected: Binding | null }) {
 }
 
 function Browse({ records = false }: { records?: boolean }) {
-  const searchLabel = "Search records";
   if (remoteContextUnavailable()) {
     return (
       <EmptyState
@@ -199,15 +198,7 @@ function Browse({ records = false }: { records?: boolean }) {
       />
     );
   }
-  if (records && selected.browseOnly) {
-    return (
-      <EmptyState
-        icon="book"
-        title="This vault is connected for browsing only"
-        description="Use Browse to read its Markdown files. Validated records and agent tools require the original registry and journal."
-      />
-    );
-  }
+  const searchLabel = selected.browseOnly ? "Search file names" : "Search records";
   const workspace = records ? null : read(workspaceLink);
   const activateFile = ({ key }: { key: string }) => {
     if (key.startsWith("folder:/")) {
@@ -285,7 +276,7 @@ function Browse({ records = false }: { records?: boolean }) {
             </Callout>
           ) : null}
           <Text muted size="xs">
-            {read(files).length} of {read(total)} records · read-only
+            {read(files).length} of {read(total)} {selected.browseOnly ? "files" : "records"} · read-only
           </Text>
           {read(files).length ? (
             <Tree
@@ -302,8 +293,18 @@ function Browse({ records = false }: { records?: boolean }) {
           ) : (
             <EmptyState
               icon="book"
-              title={read(query).trim() ? "No matching records" : "No saved records yet"}
-              description="Pages saved through Knowledge appear here."
+              title={
+                read(query).trim()
+                  ? "No matches"
+                  : selected.browseOnly
+                    ? "No files found"
+                    : "No saved records yet"
+              }
+              description={
+                selected.browseOnly
+                  ? "Records lists visible Markdown and text files by name."
+                  : "Pages saved through Knowledge appear here."
+              }
             />
           )}
           {read(nextOffset) !== null ? (

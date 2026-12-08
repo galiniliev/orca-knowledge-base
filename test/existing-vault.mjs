@@ -73,6 +73,9 @@ try {
   });
   await assert.rejects(request("openFile", { ...stamp, path: "conversations/hidden/page.md" }));
   await assert.rejects(request("openFile", { ...stamp, path: "private/artifacts/source.md" }));
+  const listed = await request("browse", { ...stamp, offset: 0 });
+  assert.deepEqual(listed.records.map(({ path }) => path), ["private/page.md"]);
+  await assert.rejects(request("browse", { ...stamp, revision: stamp.revision + 1, offset: 0 }));
   await assert.rejects(store.query({ operation: "records" }), /browsing only/);
   await assert.rejects(store.savePage({}), /writes are disabled/);
   assert.equal(await readFile(join(folder, "vault.json"), "utf8"), manifest);

@@ -13,7 +13,7 @@ type LocalBot = { id: string; name: string };
 type Scope = { botId?: string };
 type BindingStamp = Pick<Binding, "vaultId" | "revision">;
 type WorkspaceLink = { id: string; name: string };
-type BrowseInput = Scope & { query?: string; limit: number; offset: number; snapshot?: string };
+type BrowseInput = Scope & BindingStamp & { query?: string; limit: number; offset: number; snapshot?: string };
 
 declare module "orca" {
   interface PluginRequests {
@@ -49,7 +49,7 @@ declare module "orca" {
 
 export type FileRow = {
   id: string;
-  hash: string;
+  hash?: string;
   path: string;
   title: string;
 };
@@ -374,7 +374,7 @@ async function loadDirectory(directory: string): Promise<void> {
 
 export async function browse(append = false, current = sequence): Promise<void> {
   const selected = read(binding);
-  if (selected?.state !== "ready" || selected.browseOnly || read(section) !== "records") {
+  if (selected?.state !== "ready" || read(section) !== "records") {
     return;
   }
   const request = ++requestSequence;
@@ -387,6 +387,8 @@ export async function browse(append = false, current = sequence): Promise<void> 
     const load = (offset: number, observedSnapshot?: string) => {
       const data = {
         ...scope(),
+        vaultId: selected.vaultId,
+        revision: selected.revision,
         ...(term ? { query: term } : {}),
         limit: 50,
         offset,
@@ -423,7 +425,7 @@ export async function browse(append = false, current = sequence): Promise<void> 
       const item = object(value);
       return {
         id: text(item.id),
-        hash: text(item.hash),
+        ...(selected.browseOnly ? {} : { hash: text(item.hash) }),
         path: text(item.path),
         title: text(item.title),
       };
@@ -468,7 +470,9 @@ export async function selectFile(key: string): Promise<void> {
   const record = read(section) === "records";
   const item = record ? read(files).find((row) => row.id === key) : undefined;
   const target = item
-    ? { record: { id: item.id, expectedHash: item.hash } }
+    ? item.hash
+      ? { record: { id: item.id, expectedHash: item.hash } }
+      : { path: item.path }
     : !record && [...read(directories).values()].some((entries) =>
         entries.some((entry) => !entry.folder && entry.path === key),
       )

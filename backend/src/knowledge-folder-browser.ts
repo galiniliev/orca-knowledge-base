@@ -1,5 +1,6 @@
+import { createHash } from "node:crypto";
 import { lstat, opendir } from "node:fs/promises";
-import { dirname } from "node:path";
+import { basename, dirname } from "node:path";
 import { checkedKnowledgePath, readKnowledgeFile } from "./knowledge-files";
 
 // Stock Orca’s Tree supports 16 levels.
@@ -68,6 +69,42 @@ export async function listFolderDocuments(
   return entries.sort(
     (a, b) => Number(b.folder) - Number(a.folder) || a.path.localeCompare(b.path),
   );
+}
+
+export async function listFolderRecords(
+  root: string,
+  input: { query?: string; offset: number; snapshot?: string },
+  signal: AbortSignal,
+) {
+  const folders = [""];
+  const records: { id: string; path: string; title: string }[] = [];
+  const normalize = (value: string) => value.normalize("NFKC").toLowerCase();
+  const query = normalize(input.query ?? "").trim();
+  for (let directory = folders.pop(); directory !== undefined; directory = folders.pop()) {
+    const entries = await listFolderDocuments(root, { directory }, signal, true);
+    for (const { path, folder } of entries) {
+      if (folder) {
+        folders.push(path);
+      } else {
+        const title = basename(path).replace(textFile, "").replace(/[-_]+/g, " ").trim();
+        if (normalize(title).includes(query) || normalize(path).includes(query)) {
+          records.push({ id: path, path, title });
+        }
+      }
+    }
+  }
+  const snapshot = createHash("sha256").update(JSON.stringify(records)).digest("hex");
+  if (input.snapshot && input.snapshot !== snapshot) {
+    throw new Error("Knowledge catalog snapshot changed; restart paging");
+  }
+  const end = input.offset + 50;
+  return {
+    records: records.slice(input.offset, end),
+    total: records.length,
+    snapshot,
+    nextOffset: end < records.length ? end : null,
+    coverage: { complete: true },
+  };
 }
 
 export async function assertFolderDocument(root: string, path: unknown, browseOnly = false) {

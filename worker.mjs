@@ -47,10 +47,6 @@ export default function activate(orca) {
     operation: "configure",
     input: { ...input, botId: botId ?? stock.scope, writesEnabled: input.writesEnabled === true },
   }));
-  call("knowledge.browse", (input) => ({
-    operation: "query",
-    input: { ...input, operation: input.query ? "grep" : "records" },
-  }));
   const currentFolder = async (store, input, signal) => {
     const binding = await store.call({ operation: "binding" }, signal);
     if (
@@ -64,6 +60,28 @@ export default function activate(orca) {
     signal.throwIfAborted();
     return binding;
   };
+  handle("knowledge.browse", async (store, input, _botId, signal) => {
+    const binding = await currentFolder(store, input, signal);
+    const { query, offset, limit, snapshot } = input;
+    if (
+      !Number.isSafeInteger(offset) ||
+      offset < 0 ||
+      (query !== undefined && typeof query !== "string")
+    ) {
+      throw new Error("Invalid Knowledge search or page offset");
+    }
+    const result = binding.browseOnly
+      ? await engine.listFolderRecords(binding.folder, { query, offset, snapshot }, signal)
+      : await store.call(
+          {
+            operation: "query",
+            input: { operation: query ? "grep" : "records", query, offset, limit, snapshot },
+          },
+          signal,
+        );
+    await currentFolder(store, input, signal);
+    return result;
+  });
   const files = (name, run) =>
     handle(name, async (store, input, _botId, signal) => {
       const binding = await currentFolder(store, input, signal);
