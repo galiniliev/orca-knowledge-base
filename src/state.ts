@@ -1,6 +1,6 @@
 import { atom, plugin, read, set } from "orca";
 
-type Binding = { folder: string; state: string; revision: number };
+type Binding = { folder: string; state: string; revision: number; writesEnabled: boolean };
 type BrowseInput = { query?: string; limit: number; offset: number; snapshot?: string };
 
 declare module "orca" {
@@ -11,6 +11,7 @@ declare module "orca" {
         folder: string;
         expectedRevision: number | null;
         create: boolean;
+        writesEnabled: boolean;
         requestId: string;
       };
       output: Binding;
@@ -32,6 +33,7 @@ export type FileRow = {
 export const binding = atom<Binding | null>(null);
 export const folder = atom("");
 export const create = atom(false);
+export const writesEnabled = atom(false);
 export const query = atom("");
 export const section = atom("section", "browse", { persist: "workspace" });
 export const error = atom<string | null>(null);
@@ -103,6 +105,7 @@ export async function refresh(): Promise<void> {
     set(binding, result);
     set(folder, result?.folder ?? "");
     set(create, false);
+    set(writesEnabled, result?.writesEnabled ?? false);
     set(query, "");
     set(expandedFolders, []);
     set(snapshot, null);
@@ -132,6 +135,7 @@ export async function connect(): Promise<void> {
     folder: read(folder).trim(),
     expectedRevision: current?.revision ?? null,
     create: read(create),
+    writesEnabled: read(writesEnabled),
   };
   const key = JSON.stringify(input);
   if (pendingConfiguration?.key !== key) {

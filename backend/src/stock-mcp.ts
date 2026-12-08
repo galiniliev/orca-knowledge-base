@@ -22,9 +22,9 @@ async function main() {
     server.registerTool(
       name,
       { description, inputSchema, annotations: { readOnlyHint: true } },
-      async (input) => {
+      async (input, { signal }) => {
         try {
-          const result = await store.call({ operation: "query", input: { ...input, operation } });
+          const result = await store.query({ ...input, operation }, signal);
           return { content: [{ type: "text", text: JSON.stringify(result) }] };
         } catch (error) {
           return {
@@ -75,9 +75,48 @@ async function main() {
     },
     "evidence_read",
   );
+  const page = z.strictObject({
+    requestId: z.uuid().describe("Generate once and reuse only when retrying the same save."),
+    title: z.string().trim().min(1).max(200),
+    type: z
+      .string()
+      .min(1)
+      .max(64)
+      .default("project")
+      .describe("Declared page type; defaults to project."),
+    body: z.string().trim().min(1).max(48000),
+    id: id.optional(),
+    expectedRevision: z.number().int().positive().optional(),
+    expectedHash: hash.optional(),
+  });
+  server.registerTool(
+    "knowledge_save_page",
+    {
+      description:
+        "Save a Knowledge page when enabled by the owner. For edits, pass the ID, revision and hash from a prior read. Save decisions or analysis as pages, not as verified claims. Do not save secrets.",
+      inputSchema: page,
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    },
+    async (input, { signal }) => {
+      try {
+        const receipt = await store.savePage(input, signal);
+        return {
+          isError: receipt.state !== "published",
+          content: [{ type: "text", text: JSON.stringify(receipt) }],
+        };
+      } catch (error) {
+        return {
+          isError: true,
+          content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }],
+        };
+      }
+    },
+  );
   const transport = new StdioServerTransport();
+  transport.onclose = () => {
+    void store.close();
+  };
   await server.connect(transport);
-  transport.onclose = () => void store.close();
 }
 
 void main().catch((error) => {

@@ -14,7 +14,7 @@ export default function activate(orca) {
   handle("knowledge.binding", () => ({ operation: "binding" }));
   handle("knowledge.configure", (input) => ({
     operation: "configure",
-    input: { ...input, botId: stock.scope, writesEnabled: false },
+    input: { ...input, botId: stock.scope, writesEnabled: input.writesEnabled === true },
   }));
   handle("knowledge.browse", (input) => ({
     operation: "query",

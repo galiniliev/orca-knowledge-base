@@ -36671,9 +36671,9 @@ async function main() {
   const tool = (name, description, inputSchema, operation) => server.registerTool(
     name,
     { description, inputSchema, annotations: { readOnlyHint: true } },
-    async (input2) => {
+    async (input2, { signal }) => {
       try {
-        const result = await store.call({ operation: "query", input: { ...input2, operation } });
+        const result = await store.query({ ...input2, operation }, signal);
         return { content: [{ type: "text", text: JSON.stringify(result) }] };
       } catch (error62) {
         return {
@@ -36721,9 +36721,42 @@ async function main() {
     },
     "evidence_read"
   );
+  const page = external_exports.strictObject({
+    requestId: external_exports.uuid().describe("Generate once and reuse only when retrying the same save."),
+    title: external_exports.string().trim().min(1).max(200),
+    type: external_exports.string().min(1).max(64).default("project").describe("Declared page type; defaults to project."),
+    body: external_exports.string().trim().min(1).max(48e3),
+    id: id.optional(),
+    expectedRevision: external_exports.number().int().positive().optional(),
+    expectedHash: hash2.optional()
+  });
+  server.registerTool(
+    "knowledge_save_page",
+    {
+      description: "Save a Knowledge page when enabled by the owner. For edits, pass the ID, revision and hash from a prior read. Save decisions or analysis as pages, not as verified claims. Do not save secrets.",
+      inputSchema: page,
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true }
+    },
+    async (input2, { signal }) => {
+      try {
+        const receipt = await store.savePage(input2, signal);
+        return {
+          isError: receipt.state !== "published",
+          content: [{ type: "text", text: JSON.stringify(receipt) }]
+        };
+      } catch (error62) {
+        return {
+          isError: true,
+          content: [{ type: "text", text: error62 instanceof Error ? error62.message : String(error62) }]
+        };
+      }
+    }
+  );
   const transport = new StdioServerTransport();
+  transport.onclose = () => {
+    void store.close();
+  };
   await server.connect(transport);
-  transport.onclose = () => void store.close();
 }
 void main().catch((error62) => {
   console.error(error62 instanceof Error ? error62.message : String(error62));

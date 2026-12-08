@@ -8943,7 +8943,8 @@ var require_dist = __commonJS({
 // backend/src/knowledge-worker-service.ts
 var knowledge_worker_service_exports = {};
 __export(knowledge_worker_service_exports, {
-  KnowledgeWorkerService: () => KnowledgeWorkerService
+  KnowledgeWorkerService: () => KnowledgeWorkerService,
+  withFileTransactionLock: () => withFileTransactionLock
 });
 module.exports = __toCommonJS(knowledge_worker_service_exports);
 
@@ -41540,5 +41541,6 @@ var KnowledgeWorkerService = class {
 };
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
-  KnowledgeWorkerService
+  KnowledgeWorkerService,
+  withFileTransactionLock
 });

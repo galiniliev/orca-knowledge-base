@@ -247,3 +247,5 @@ export class KnowledgeWorkerService {
     this.registries.clear()
   }
 }
+
+export { withFileTransactionLock } from 'orca-build:src/main/filesystem/file-transaction-lock'

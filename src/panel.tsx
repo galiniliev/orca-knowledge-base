@@ -38,6 +38,7 @@ import {
   preview,
   section,
   total,
+  writesEnabled,
 } from "./state";
 
 export function setup(): void {
@@ -66,13 +67,20 @@ function Configure() {
         onChange={(value) => set(create, value)}
         disabled={read(busy)}
       />
+      <Switch
+        label="Allow connected agents to save pages"
+        checked={read(writesEnabled)}
+        onChange={(value) => set(writesEnabled, value)}
+        disabled={read(busy)}
+      />
       <Button onPress={() => void connect()} disabled={read(busy) || !read(folder).trim()}>
         {selected ? "Save configuration" : "Connect folder"}
       </Button>
       <Callout title="Your files stay yours" icon="branch">
         <Text>
-          Knowledge saves retain local Git history. No automatic pull, push, reset, or deletion.
-          Changing this connection leaves the previous folder intact.
+          Knowledge saves retain local Git history. Only enable saves for agents you trust. No
+          automatic pull, push, reset, or deletion. Changing this connection leaves the previous
+          folder intact.
         </Text>
       </Callout>
     </Stack>
