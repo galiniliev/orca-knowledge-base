@@ -34,6 +34,7 @@ import {
   folder,
   nextOffset,
   notice,
+  openWorkspace,
   incomplete,
   query,
   selectedFile,
@@ -45,6 +46,7 @@ import {
   preview,
   section,
   total,
+  workspaceLink,
   writesEnabled,
 } from "./state";
 
@@ -149,6 +151,7 @@ function Browse({ records = false }: { records?: boolean }) {
       />
     );
   }
+  const workspace = records ? null : read(workspaceLink);
   const activateFile = ({ key }: { key: string }) => {
     if (key.startsWith("folder:/")) {
       toggleDirectory(key, true);
@@ -161,6 +164,11 @@ function Browse({ records = false }: { records?: boolean }) {
       <Text muted size="xs">
         {selected.folder}
       </Text>
+      {workspace ? (
+        <Button variant="ghost" icon="folder" onPress={() => void openWorkspace()}>
+          Open workspace: {workspace.name}
+        </Button>
+      ) : null}
       {selected.browseOnly ? (
         <Text muted size="xs">
           Existing vault · agent tools off

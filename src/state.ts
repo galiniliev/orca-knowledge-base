@@ -11,6 +11,7 @@ type Binding = {
 };
 type Scope = { botId?: string };
 type BindingStamp = Pick<Binding, "vaultId" | "revision">;
+type WorkspaceLink = { id: string; name: string };
 type BrowseInput = Scope & { query?: string; limit: number; offset: number; snapshot?: string };
 
 declare module "orca" {
@@ -25,6 +26,11 @@ declare module "orca" {
         requestId: string;
       };
       output: Binding;
+    };
+    "knowledge.workspace": { input: Scope & BindingStamp; output: WorkspaceLink | null };
+    "knowledge.openWorkspace": {
+      input: Scope & BindingStamp & { workspaceId: string };
+      output: { opened: true };
     };
     "knowledge.files": {
       input: Scope & BindingStamp & { directory: string };
@@ -47,6 +53,7 @@ export type FileRow = {
 };
 export const binding = atom<Binding | null>(null);
 export const folder = atom("");
+export const workspaceLink = atom<WorkspaceLink | null>(null);
 export const botScope = atom("knowledge-bot", "", { persist: "workspace" });
 export const botDraft = atom("");
 
@@ -137,6 +144,7 @@ export async function refresh(): Promise<void> {
   const current = ++sequence;
   ++requestSequence;
   set(binding, null);
+  set(workspaceLink, null);
   set(botDraft, read(botScope));
   set(files, []);
   set(directories, new Map());
@@ -165,6 +173,7 @@ export async function refresh(): Promise<void> {
     set(total, 0);
     if (result?.state === "ready") {
       if (read(section) === "browse") {
+        void loadWorkspaceLink(result, current);
         await loadDirectory("");
       } else if (read(section) === "records") {
         await browse(false, current);
@@ -221,6 +230,37 @@ export async function connect(): Promise<void> {
     if (generation === sequence) {
       set(busy, false);
     }
+  }
+}
+
+async function loadWorkspaceLink(selected: Binding, generation: number): Promise<void> {
+  try {
+    const workspace = await plugin.request("knowledge.workspace", {
+      ...scope(),
+      vaultId: selected.vaultId,
+      revision: selected.revision,
+    });
+    if (generation === sequence) set(workspaceLink, workspace);
+  } catch {
+    // Browsing does not depend on Orca’s workspace catalog.
+  }
+}
+
+export async function openWorkspace(): Promise<void> {
+  const selected = read(binding);
+  const workspace = read(workspaceLink);
+  if (!selected || !workspace) return;
+  const generation = sequence;
+  set(error, null);
+  try {
+    await plugin.request("knowledge.openWorkspace", {
+      ...scope(),
+      vaultId: selected.vaultId,
+      revision: selected.revision,
+      workspaceId: workspace.id,
+    });
+  } catch (reason) {
+    if (generation === sequence) fail(reason);
   }
 }
 

@@ -1,7 +1,28 @@
+import { isAbsolute, relative, sep } from "node:path";
 import stock from "./stock-store.cjs";
 import engine from "./backend/dist/engine.cjs";
 
 const stores = new Map();
+
+async function containingWorkspace(orca, folder) {
+  const { workspaces } = await orca.host.call("workspace.list");
+  const candidates = workspaces.flatMap((workspace) => {
+    if (
+      (workspace.hostId !== "local" && workspace.hostId !== null) ||
+      !isAbsolute(workspace.path)
+    ) {
+      return [];
+    }
+    const path = relative(workspace.path, folder);
+    if (isAbsolute(path) || path === ".." || path.startsWith(`..${sep}`)) {
+      return [];
+    }
+    return [{ workspace, depth: path ? path.split(sep).length : 0 }];
+  });
+  candidates.sort((a, b) => a.depth - b.depth);
+  const [best, second] = candidates;
+  return best && best.depth !== second?.depth ? best.workspace : null;
+}
 
 export default function activate(orca) {
   const profile = process.env.ORCA_USER_DATA_PATH;
@@ -32,26 +53,39 @@ export default function activate(orca) {
     operation: "query",
     input: { operation: "record", id, expectedHash, offset, maxChars: 3000 },
   }));
+  const currentFolder = async (store, input, signal) => {
+    const binding = await store.call({ operation: "binding" }, signal);
+    if (
+      binding?.state !== "ready" ||
+      binding.vaultId !== input.vaultId ||
+      binding.revision !== input.revision
+    ) {
+      throw new Error("Knowledge folder changed; refresh and try again");
+    }
+    await engine.assertBrowseVault(binding.folder, binding.vaultId);
+    signal.throwIfAborted();
+    return binding;
+  };
   const files = (name, run) =>
     handle(name, async (store, input, _botId, signal) => {
-      const currentFolder = async () => {
-        const binding = await store.call({ operation: "binding" }, signal);
-        if (
-          binding?.state !== "ready" ||
-          binding.vaultId !== input.vaultId ||
-          binding.revision !== input.revision
-        ) {
-          throw new Error("Knowledge folder changed; refresh and try again");
-        }
-        await engine.assertBrowseVault(binding.folder, binding.vaultId);
-        return binding;
-      };
-      const binding = await currentFolder();
+      const binding = await currentFolder(store, input, signal);
       const result = await run(binding.folder, input, signal, binding.browseOnly === true);
-      await currentFolder();
-      signal.throwIfAborted();
+      await currentFolder(store, input, signal);
       return result;
     });
+  files("knowledge.workspace", async (folder) => {
+    const workspace = await containingWorkspace(orca, folder);
+    return workspace ? { id: workspace.id, name: workspace.name } : null;
+  });
+  handle("knowledge.openWorkspace", async (store, input, _botId, signal) => {
+    const binding = await currentFolder(store, input, signal);
+    const workspace = await containingWorkspace(orca, binding.folder);
+    if (!workspace || workspace.id !== input.workspaceId) {
+      throw new Error("The workspace changed. Refresh Knowledge and try again.");
+    }
+    await currentFolder(store, input, signal);
+    return orca.host.call("workspace.open", { workspaceId: workspace.id });
+  });
   files("knowledge.files", engine.listFolderDocuments);
   files("knowledge.filePreview", (folder, input, _signal, browseOnly) =>
     engine.previewFolderDocument(folder, input.id, browseOnly),

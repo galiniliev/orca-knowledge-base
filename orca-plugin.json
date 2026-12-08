@@ -20,7 +20,7 @@
       }
     ]
   },
-  "capabilities": [],
+  "capabilities": [{ "kind": "workspace:read" }, { "kind": "workspace:write" }],
   "main": "worker.mjs",
   "publisher": "galiniliev",
   "license": "MIT",

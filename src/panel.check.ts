@@ -48,6 +48,7 @@ export default defineCheck({
   "configured folder": {
     requests: {
       "knowledge.binding": binding,
+      "knowledge.workspace": { id: "seeded-workspace", name: "Fixture workspace" },
       "knowledge.files": [
         { path: "guides", folder: true },
         { path: "README.md", folder: false },
