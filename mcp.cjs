@@ -37288,11 +37288,12 @@ var knowledgeQuerySchema = lazyZodSchema(
 var { createStockStore } = require("./stock-store.cjs");
 async function main() {
   const [profile, flag, botId, ...rest] = process.argv.slice(2);
-  const shared = rest.length === 1 && rest[0] === "--shared";
-  const fileVault = rest.length === 2 && rest[0] === "--read-files" && external_exports.uuid().safeParse(rest[1]).success ? rest[1] : void 0;
-  if (!profile || !(0, import_node_path.isAbsolute)(profile) || rest.length > 0 && !shared && !fileVault || flag !== void 0 && (flag !== "--bot" || !botId)) {
+  const shared = rest[0] === "--shared";
+  const fileArgs = shared ? rest.slice(1) : rest;
+  const fileVault = fileArgs.length === 2 && fileArgs[0] === "--read-files" && external_exports.uuid().safeParse(fileArgs[1]).success ? fileArgs[1] : void 0;
+  if (!profile || !(0, import_node_path.isAbsolute)(profile) || fileArgs.length > 0 && !fileVault || flag !== void 0 && (flag !== "--bot" || !botId)) {
     throw new Error(
-      "Usage: node mcp.cjs /absolute/path/to/orca-profile [--bot <bot-id> [--shared | --read-files <vault-id>]]"
+      "Usage: node mcp.cjs /absolute/path/to/orca-profile [--bot <bot-id> [--shared] [--read-files <vault-id>]]"
     );
   }
   const store = createStockStore(profile, botId, { shared });

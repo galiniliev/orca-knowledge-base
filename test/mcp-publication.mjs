@@ -262,6 +262,16 @@ try {
   assert(invalidOverride.isError, JSON.stringify(invalidOverride));
   assert.match(invalidOverride.content[0].text, /unrecognized key|invalid arguments/i);
 
+  const sharedBrowse = await configure(botFolder, restored.revision + 1, false);
+  assert.equal(sharedBrowse.browseOnly, true);
+  for (const id of [botId, otherBotId]) {
+    const client = await open(id, true, sharedBrowse.vaultId);
+    const response = await client.callTool({
+      name: "knowledge_read_file", arguments: { path: "guides/replay.md" },
+    });
+    assert.equal(result(response).text, "Read the replay before removing the live check.");
+  }
+
   console.log(
     "MCP: shared edits, scoped retrieval and verification, evidence-backed remember, opt-in writes, Git history, replay, revocation, dedicated bot separation, and explicit read-only files passed",
   );
