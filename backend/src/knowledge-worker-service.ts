@@ -262,5 +262,5 @@ export { withFileTransactionLock } from 'orca-build:src/main/filesystem/file-tra
 export {
   assertBrowseVault,
   listFolderDocuments,
-  previewFolderDocument
+  assertFolderDocument
 } from './knowledge-folder-browser'

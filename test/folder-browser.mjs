@@ -25,15 +25,15 @@ try {
   for (const directory of ["..", "linked", "private", "private.", "guides/../linked"]) {
     await assert.rejects(browser(root, { directory }, signal));
   }
-  const preview = (path) => engine.previewFolderDocument(root, path);
-  assert.equal((await preview("guides/setup.md")).record.body, "existing document");
+  const assertDocument = (path) => engine.assertFolderDocument(root, path);
+  await assertDocument("guides/setup.md");
   for (const path of [
     "../outside.md",
     "linked/outside.md",
     "private/page.md",
     "private./page.md",
   ]) {
-    await assert.rejects(preview(path));
+    await assert.rejects(assertDocument(path));
   }
 } finally {
   await rm(fixture, { recursive: true, force: true });

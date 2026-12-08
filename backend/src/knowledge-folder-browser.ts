@@ -70,7 +70,7 @@ export async function listFolderDocuments(
   );
 }
 
-export async function previewFolderDocument(root: string, path: unknown, browseOnly = false) {
+export async function assertFolderDocument(root: string, path: unknown, browseOnly = false) {
   if (!isVisiblePath(path, browseOnly) || !textFile.test(path)) {
     throw new Error("Only visible Markdown and text files can be previewed");
   }
@@ -79,7 +79,4 @@ export async function previewFolderDocument(root: string, path: unknown, browseO
   if (text.includes("\0")) {
     throw new Error("The file is not plain text");
   }
-  const cutoff = /[\uD800-\uDBFF]/.test(text[15999] ?? "") ? 15999 : 16000;
-  const body = text.slice(0, cutoff);
-  return { record: { body }, nextOffset: null, truncated: body.length < text.length };
 }

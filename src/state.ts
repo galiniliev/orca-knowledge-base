@@ -38,18 +38,16 @@ declare module "orca" {
       input: Scope & BindingStamp & { directory: string };
       output: FolderEntry[];
     };
-    "knowledge.filePreview": { input: Scope & BindingStamp & { id: string }; output: unknown };
-    "knowledge.browse": { input: BrowseInput; output: unknown };
-    "knowledge.preview": {
-      input: Scope & { id: string; expectedHash: string; offset: number };
-      output: unknown;
+    "knowledge.openFile": {
+      input: Scope & BindingStamp & { id: string };
+      output: { opened: true } | { opened: false; reason: "no-workspace" | "unsupported" };
     };
+    "knowledge.browse": { input: BrowseInput; output: unknown };
   }
 }
 
 export type FileRow = {
   id: string;
-  hash: string;
   path: string;
   title: string;
 };
@@ -135,6 +133,8 @@ export function changeSection(value: string): void {
     return;
   }
   set(section, value);
+  set(fileOpenNotice, null);
+  ++fileOpenSequence;
   resetFolderPicker();
   if (value === "configure") {
     void loadBots();
@@ -150,13 +150,8 @@ export const files = atom<FileRow[]>([]);
 export const directories = atom<ReadonlyMap<string, FolderEntry[]>>(new Map());
 const pendingDirectories = new Map<string, symbol>();
 export const selectedFile = atom("");
-export const preview = atom<{
-  title: string;
-  body: string;
-  nextOffset: number | null;
-  truncated: boolean;
-} | null>(null);
-let previewSequence = 0;
+export const fileOpenNotice = atom<string | null>(null);
+let fileOpenSequence = 0;
 export const expandedFolders = atom<string[]>([]);
 export const nextOffset = atom<number | null>(null);
 export const snapshot = atom<string | null>(null);
@@ -213,8 +208,8 @@ export async function refresh(): Promise<void> {
   set(directories, new Map());
   pendingDirectories.clear();
   set(selectedFile, "");
-  set(preview, null);
-  ++previewSequence;
+  set(fileOpenNotice, null);
+  ++fileOpenSequence;
   set(error, null);
   set(notice, null);
   set(incomplete, false);
@@ -426,7 +421,6 @@ export async function browse(append = false, current = sequence): Promise<void> 
       const item = object(value);
       return {
         id: text(item.id),
-        hash: text(item.hash),
         path: text(item.path),
         title: text(item.title),
       };
@@ -448,11 +442,6 @@ export async function browse(append = false, current = sequence): Promise<void> 
     set(nextOffset, result.nextOffset === null ? null : number(result.nextOffset));
     set(snapshot, text(result.snapshot));
     set(total, number(result.total));
-    if (replace) {
-      set(selectedFile, "");
-      set(preview, null);
-      ++previewSequence;
-    }
     set(incomplete, object(result.coverage).complete !== true);
   } catch (reason) {
     if (current === sequence && request === requestSequence) {
@@ -465,56 +454,37 @@ export async function browse(append = false, current = sequence): Promise<void> 
   }
 }
 
-export async function selectFile(key: string, append = false): Promise<void> {
-  const records = read(section) === "records";
-  const item = records
-    ? read(files).find((file) => file.id === key)
-    : [...read(directories).values()].some((entries) =>
-          entries.some((entry) => !entry.folder && entry.path === key),
-        )
-      ? { id: key, hash: "", title: key.split("/").at(-1) ?? key, path: key }
-      : null;
+export async function selectFile(key: string): Promise<void> {
   const selected = read(binding);
-  if (!item || !selected) {
+  if (
+    !selected ||
+    ![...read(directories).values()].some((entries) =>
+      entries.some((entry) => !entry.folder && entry.path === key),
+    )
+  ) {
     return;
   }
-  const offset = append ? read(preview)?.nextOffset : 0;
-  if (offset == null) {
-    return;
-  }
-  const request = ++previewSequence;
+  const request = ++fileOpenSequence;
   set(selectedFile, key);
-  if (!append) {
-    set(preview, null);
-  }
+  set(fileOpenNotice, null);
   set(error, null);
   try {
-    const result = object(
-      records
-        ? await plugin.request("knowledge.preview", {
-            ...scope(),
-            id: item.id,
-            expectedHash: item.hash,
-            offset,
-          })
-        : await plugin.request("knowledge.filePreview", {
-            ...scope(),
-            id: item.id,
-            vaultId: selected.vaultId,
-            revision: selected.revision,
-          }),
-    );
-    if (request !== previewSequence || result.opened === true) {
-      return;
-    }
-    set(preview, {
-      title: item.title || item.path,
-      body: (append ? (read(preview)?.body ?? "") : "") + text(object(result.record).body),
-      nextOffset: result.nextOffset === null ? null : number(result.nextOffset),
-      truncated: result.truncated === true,
+    const result = await plugin.request("knowledge.openFile", {
+      ...scope(),
+      id: key,
+      vaultId: selected.vaultId,
+      revision: selected.revision,
     });
+    if (request === fileOpenSequence && !result.opened) {
+      set(
+        fileOpenNotice,
+        result.reason === "no-workspace"
+          ? "Add the folder as an Orca workspace to open its files here."
+          : "This Orca build can list Knowledge files but can’t open them in the main pane.",
+      );
+    }
   } catch (reason) {
-    if (request === previewSequence) {
+    if (request === fileOpenSequence) {
       fail(reason);
     }
   }

@@ -51,10 +51,6 @@ export default function activate(orca) {
     operation: "query",
     input: { ...input, operation: input.query ? "grep" : "records" },
   }));
-  call("knowledge.preview", ({ id, expectedHash, offset }) => ({
-    operation: "query",
-    input: { operation: "record", id, expectedHash, offset, maxChars: 3000 },
-  }));
   const currentFolder = async (store, input, signal) => {
     const binding = await store.call({ operation: "binding" }, signal);
     if (
@@ -89,24 +85,23 @@ export default function activate(orca) {
     return orca.host.call("workspace.open", { workspaceId: workspace.id });
   });
   files("knowledge.files", engine.listFolderDocuments);
-  handle("knowledge.filePreview", async (store, input, _botId, signal) => {
+  handle("knowledge.openFile", async (store, input, _botId, signal) => {
     const binding = await currentFolder(store, input, signal);
-    const preview = await engine.previewFolderDocument(binding.folder, input.id, binding.browseOnly);
+    await engine.assertFolderDocument(binding.folder, input.id, binding.browseOnly);
     const workspace = await containingWorkspace(orca, binding.folder);
     await currentFolder(store, input, signal);
-    if (workspace) {
-      const path = relative(workspace.path, join(binding.folder, input.id)).split(sep).join("/");
-      try {
-        return await orca.host.call("editor.open", {
-          workspaceId: workspace.id,
-          path,
-          preview: "markdown",
-        });
-      } catch (error) {
-        if (error?.code !== "invalid_params" && error?.code !== "unavailable") throw error;
-      }
+    if (!workspace) return { opened: false, reason: "no-workspace" };
+    const path = relative(workspace.path, join(binding.folder, input.id)).split(sep).join("/");
+    try {
+      return await orca.host.call("editor.open", {
+        workspaceId: workspace.id,
+        path,
+        preview: "markdown",
+      });
+    } catch (error) {
+      if (error?.code !== "invalid_params" && error?.code !== "unavailable") throw error;
+      return { opened: false, reason: "unsupported" };
     }
-    return preview;
   });
 }
 

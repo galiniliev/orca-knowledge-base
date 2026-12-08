@@ -21,6 +21,15 @@ const handlers = new Map();
 const signal = new AbortController().signal;
 const request = (name, input) => handlers.get(`knowledge.${name}`)(input, { signal });
 const store = stock.createStockStore(profile);
+const orca = {
+  panels: { handle: (name, handler) => handlers.set(name, handler) },
+  host: {
+    call: async (name) => {
+      assert.equal(name, "workspace.list");
+      return { workspaces: [] };
+    },
+  },
+};
 try {
   process.env.ORCA_USER_DATA_PATH = profile;
   await mkdir(join(folder, "private", "artifacts"), { recursive: true });
@@ -29,7 +38,7 @@ try {
   await writeFile(join(folder, "private", "page.md"), managed);
   await writeFile(join(folder, "private", "artifacts", "source.md"), "Not in the file list");
   await writeFile(join(folder, "conversations", "hidden", "page.md"), "Not in this scope");
-  activate({ panels: { handle: (name, handler) => handlers.set(name, handler) } });
+  activate(orca);
   const input = { folder, create: false, expectedRevision: null };
   const bound = await request("configure", {
     ...input,
@@ -49,7 +58,7 @@ try {
   assert.equal(resaved.writesEnabled, false);
   const stamp = { vaultId, revision: resaved.revision };
   await deactivate();
-  activate({ panels: { handle: (name, handler) => handlers.set(name, handler) } });
+  activate(orca);
   assert.deepEqual(await request("files", { ...stamp, directory: "" }), [
     { path: "private", folder: true },
   ]);
@@ -58,12 +67,12 @@ try {
   ]);
   await assert.rejects(request("files", { ...stamp, directory: "private/artifacts" }));
   await assert.rejects(request("files", { ...stamp, directory: "", revision: stamp.revision + 1 }));
-  assert.equal(
-    (await request("filePreview", { ...stamp, id: "private/page.md" })).record.body,
-    managed,
-  );
-  await assert.rejects(request("filePreview", { ...stamp, id: "conversations/hidden/page.md" }));
-  await assert.rejects(request("filePreview", { ...stamp, id: "private/artifacts/source.md" }));
+  assert.deepEqual(await request("openFile", { ...stamp, id: "private/page.md" }), {
+    opened: false,
+    reason: "no-workspace",
+  });
+  await assert.rejects(request("openFile", { ...stamp, id: "conversations/hidden/page.md" }));
+  await assert.rejects(request("openFile", { ...stamp, id: "private/artifacts/source.md" }));
   await assert.rejects(store.query({ operation: "records" }), /browsing only/);
   await assert.rejects(store.savePage({}), /writes are disabled/);
   assert.equal(await readFile(join(folder, "vault.json"), "utf8"), manifest);

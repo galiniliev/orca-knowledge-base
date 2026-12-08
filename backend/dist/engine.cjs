@@ -8945,8 +8945,8 @@ var knowledge_worker_service_exports = {};
 __export(knowledge_worker_service_exports, {
   KnowledgeWorkerService: () => KnowledgeWorkerService,
   assertBrowseVault: () => assertBrowseVault,
+  assertFolderDocument: () => assertFolderDocument,
   listFolderDocuments: () => listFolderDocuments,
-  previewFolderDocument: () => previewFolderDocument,
   withFileTransactionLock: () => withFileTransactionLock
 });
 module.exports = __toCommonJS(knowledge_worker_service_exports);
@@ -36395,7 +36395,6 @@ var knowledgeMemoryContextSchema = lazyZodSchema(
   () => external_exports.strictObject({
     available: external_exports.boolean(),
     writesEnabled: external_exports.boolean(),
-    guidance: external_exports.string().max(8e3).default(""),
     privateAccess: external_exports.boolean(),
     index: external_exports.string().max(4e3),
     recalls: external_exports.array(knowledgeRecallHitSchema).max(200)
@@ -41456,7 +41455,7 @@ async function listFolderDocuments(root, input2, signal, browseOnly = false) {
     (a, b2) => Number(b2.folder) - Number(a.folder) || a.path.localeCompare(b2.path)
   );
 }
-async function previewFolderDocument(root, path, browseOnly = false) {
+async function assertFolderDocument(root, path, browseOnly = false) {
   if (!isVisiblePath(path, browseOnly) || !textFile.test(path)) {
     throw new Error("Only visible Markdown and text files can be previewed");
   }
@@ -41465,9 +41464,6 @@ async function previewFolderDocument(root, path, browseOnly = false) {
   if (text.includes("\0")) {
     throw new Error("The file is not plain text");
   }
-  const cutoff = /[\uD800-\uDBFF]/.test(text[15999] ?? "") ? 15999 : 16e3;
-  const body = text.slice(0, cutoff);
-  return { record: { body }, nextOffset: null, truncated: body.length < text.length };
 }
 
 // backend/src/knowledge-worker-service.ts
@@ -41648,7 +41644,7 @@ var KnowledgeWorkerService = class {
 0 && (module.exports = {
   KnowledgeWorkerService,
   assertBrowseVault,
+  assertFolderDocument,
   listFolderDocuments,
-  previewFolderDocument,
   withFileTransactionLock
 });

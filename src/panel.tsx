@@ -2,13 +2,11 @@ import { folderTree, knowledgeFileTree } from "./file-tree";
 import {
   Button,
   Callout,
-  CodeView,
   EmptyState,
   Heading,
   host,
   IconButton,
   Input,
-  Markdown,
   type PanelContext,
   read,
   Select,
@@ -54,7 +52,7 @@ import {
   remoteContextUnavailable,
   setSelectedBot,
   type SelectedBot,
-  preview,
+  fileOpenNotice,
   section,
   total,
   workspaceLink,
@@ -254,6 +252,7 @@ function Browse({ records = false }: { records?: boolean }) {
               description="Browse shows visible folders and Markdown or text files."
             />
           ) : null}
+          {read(fileOpenNotice) ? <Text muted size="xs">{read(fileOpenNotice)}</Text> : null}
         </>
       ) : (
         <>
@@ -287,17 +286,14 @@ function Browse({ records = false }: { records?: boolean }) {
             </Callout>
           ) : null}
           <Text muted size="xs">
-            {read(files).length} of {read(total)} records · read-only
+            {read(files).length} of {read(total)} records · index only
           </Text>
           {read(files).length ? (
             <Tree
               label="Knowledge records"
               items={knowledgeFileTree(read(files))}
-              selected={read(selectedFile)}
               expanded={read(expandedFolders)}
               onToggle={({ key, expanded }) => toggleFolder(key, expanded)}
-              onSelect={({ key }) => void selectFile(key)}
-              onAction={({ key }) => void selectFile(key)}
             />
           ) : read(busy) ? (
             <Text muted>Loading records…</Text>
@@ -315,34 +311,6 @@ function Browse({ records = false }: { records?: boolean }) {
           ) : null}
         </>
       )}
-      <Preview />
-    </Stack>
-  );
-}
-
-function Preview() {
-  const current = read(preview);
-  if (!current) {
-    return null;
-  }
-  return (
-    <Stack gap="sm">
-      <Heading level={3}>{current.title}</Heading>
-      {read(section) === "browse" && /\.txt$/i.test(current.title) ? (
-        <CodeView code={current.body} />
-      ) : (
-        <Markdown content={current.body} />
-      )}
-      {current.truncated ? (
-        <Text muted size="xs">
-          Showing the beginning of this file.
-        </Text>
-      ) : null}
-      {current.nextOffset !== null ? (
-        <Button variant="outline" onPress={() => void selectFile(read(selectedFile), true)}>
-          Load more of this record
-        </Button>
-      ) : null}
     </Stack>
   );
 }
