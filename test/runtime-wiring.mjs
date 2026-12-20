@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { stripTypeScriptTypes } from 'node:module';
+const source = (await readFile(new URL('../backend/src/knowledge-files.ts', import.meta.url), 'utf8')).replaceAll('\r\n', '\n');
+const compiled = '// Generated from backend/src/knowledge-files.ts by node backend/build-runtime.mjs.\n' + stripTypeScriptTypes(source, { mode: 'strip', sourceUrl: 'backend/src/knowledge-files.ts' }).replace(/[ \t]+$/gm, '');
+assert.equal((await readFile(new URL('../backend/runtime/knowledge-files.mjs', import.meta.url), 'utf8')).replaceAll('\r\n', '\n'), compiled);
+const engine = await readFile(new URL('../backend/dist/engine.cjs', import.meta.url), 'utf8');
+assert.match(engine, /require\("\.\.\/runtime\/knowledge-files\.mjs"\)/);
+assert.match(engine, /require\("\.\.\/windows-security\.cjs"\)/);
+assert(!engine.includes('function* iterateKnowledgeFile('), 'Do not retain a stale inlined reader');
+assert(!engine.includes('function loadOnce()'), 'Do not retain the old native fallback loader');
+assert.match(engine, /info\.isFile\(\) && process\.platform === "win32" \? await knowledgeFileVersion\(root, relative2\)/);
+console.log('Runtime wiring: generated reader is current and engine uses the external reader/native modules and stable scan stamps.');

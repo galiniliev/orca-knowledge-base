@@ -47,6 +47,45 @@ export async function checkedKnowledgePath(root: string, relative: string): Prom
   return join(current, segments.at(-1)!)
 }
 
+// On Windows, ctime-only transitions can occur before a fresh read handle is observed.
+// Restart only the pre-read observation, at most twice, without yielding any bytes. Every
+// accepted attempt still requires the complete stamp (including ctime) to match exactly.
+// An explicit expectedVersion, identity/size/mtime/link change, or change after reading
+// starts is never retried. No sleeps, timestamp tolerances, or disabled identity checks.
+async function openStableKnowledgeFile(root: string, relative: string, maxBytes: number, expectedVersion?: string) {
+  const rootBefore = await lstat(resolve(root), { bigint: true })
+  let first: FileStamp | undefined
+  const exceptChangeTime = (s: FileStamp) => [s.dev, s.ino, s.size, s.mtimeNs, s.nlink].join(':')
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const path = await checkedKnowledgePath(root, relative)
+    const rootCurrent = await lstat(resolve(root), { bigint: true })
+    const before = await lstat(path, { bigint: true })
+    if (!before.isFile() || before.nlink !== 1n) {
+      throw new Error('Knowledge files must be regular files without symbolic or hard links')
+    }
+    if (rootCurrent.dev !== rootBefore.dev || rootCurrent.ino !== rootBefore.ino ||
+        (first && exceptChangeTime(before) !== exceptChangeTime(first))) {
+      throw new Error('Knowledge file changed during read')
+    }
+    first ??= before
+    if (expectedVersion && expectedVersion !== stamp(before)) {
+      throw new Error('Knowledge file changed before reading')
+    }
+    if (before.size > BigInt(maxBytes)) throw new Error('Knowledge file exceeds its byte limit')
+    const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+    let opened
+    try { opened = await handle.stat({ bigint: true }) }
+    catch (error) { await handle.close(); throw error }
+    if (opened.isFile() && stamp(opened) === stamp(before)) return { handle, before, rootBefore }
+    await handle.close()
+    if (process.platform !== 'win32' || expectedVersion || attempt === 2 || !opened.isFile() ||
+        exceptChangeTime(opened) !== exceptChangeTime(before)) {
+      throw new Error('Knowledge file changed during read')
+    }
+  }
+  throw new Error('Knowledge file changed during read')
+}
+
 export async function* iterateKnowledgeFile(
   root: string,
   relative: string,
@@ -56,24 +95,8 @@ export async function* iterateKnowledgeFile(
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) {
     throw new Error('Invalid knowledge file byte limit')
   }
-  const path = await checkedKnowledgePath(root, relative)
-  const rootBefore = await lstat(resolve(root), { bigint: true })
-  const before = await lstat(path, { bigint: true })
-  if (!before.isFile() || before.nlink !== 1n) {
-    throw new Error('Knowledge files must be regular files without symbolic or hard links')
-  }
-  if (options.expectedVersion && options.expectedVersion !== stamp(before)) {
-    throw new Error('Knowledge file changed before reading')
-  }
-  if (before.size > BigInt(maxBytes)) {
-    throw new Error('Knowledge file exceeds its byte limit')
-  }
-  const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+  const { handle, before, rootBefore } = await openStableKnowledgeFile(root, relative, maxBytes, options.expectedVersion)
   try {
-    const opened = await handle.stat({ bigint: true })
-    if (!opened.isFile() || stamp(opened) !== stamp(before)) {
-      throw new Error('Knowledge file changed during read')
-    }
     let total = 0
     const chunkBytes = options.chunkBytes ?? 64 * 1024
     if (!Number.isInteger(chunkBytes) || chunkBytes < 1 || chunkBytes > 64 * 1024) {
@@ -113,11 +136,17 @@ export async function* iterateKnowledgeFile(
 }
 
 export async function knowledgeFileVersion(root: string, relative: string): Promise<string> {
-  const info = await lstat(await checkedKnowledgePath(root, relative), { bigint: true })
-  if (!info.isFile() || info.nlink !== 1n) {
-    throw new Error('Knowledge files must be regular files without symbolic or hard links')
-  }
-  return stamp(info)
+  const { handle, before, rootBefore } = await openStableKnowledgeFile(root, relative, Number.MAX_SAFE_INTEGER)
+  try {
+    const after = await handle.stat({ bigint: true })
+    const current = await lstat(await checkedKnowledgePath(root, relative), { bigint: true })
+    const rootAfter = await lstat(resolve(root), { bigint: true })
+    if (stamp(after) !== stamp(before) || stamp(current) !== stamp(before) ||
+        rootBefore.dev !== rootAfter.dev || rootBefore.ino !== rootAfter.ino) {
+      throw new Error('Knowledge file changed during read')
+    }
+    return stamp(before)
+  } finally { await handle.close() }
 }
 
 export async function visitKnowledgeFile(

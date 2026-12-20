@@ -9,7 +9,7 @@ import {
   type KnowledgeRecord,
   type KnowledgeScope
 } from 'orca-build:src/shared/knowledge/knowledge-record'
-import { readKnowledgeFile } from './knowledge-files'
+import { readKnowledgeFile, knowledgeFileVersion } from './knowledge-files'
 import { decodeKnowledgeRecord, KNOWLEDGE_RECORD_MAX_BYTES } from './knowledge-record-codec'
 import { resolveKnowledgeEvidence } from './knowledge-evidence'
 import {
@@ -41,7 +41,11 @@ async function scanTree(root: string): Promise<Tree> {
     ) {
       throw new Error('Knowledge partition contains an unsafe filesystem entry')
     }
-    stamps.set(relative, [info.dev, info.ino, info.size, info.mtimeNs, info.ctimeNs].join(':'))
+    // Observe Windows files through the same stable, full-stamp acquisition used by reads.
+    // The scan's before/after comparison remains exact, including ctime and link count.
+    stamps.set(relative, info.isFile() && process.platform === 'win32'
+      ? await knowledgeFileVersion(root, relative)
+      : [info.dev, info.ino, info.size, info.mtimeNs, info.ctimeNs].join(':'))
     if (info.isDirectory()) {
       if ((await realpath(path)) !== path) {
         throw new Error('Knowledge partition contains a linked directory')

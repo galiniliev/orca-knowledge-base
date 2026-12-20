@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
+import { connectStdio } from "./mcp-client.mjs";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
@@ -7,11 +8,11 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 const checkout = process.argv[2];
-if (!checkout)
-  throw new Error("Usage: node test/mcp-publication.mjs /path/to/orca-integration-checkout");
-const require = createRequire(resolve(checkout, "package.json"));
-const { Client } = require("@modelcontextprotocol/sdk/client/index.js");
-const { StdioClientTransport } = require("@modelcontextprotocol/sdk/client/stdio.js");
+
+const require = createRequire(import.meta.url);
+const sdkRequire = checkout ? createRequire(resolve(checkout, "package.json")) : undefined;
+const Client = sdkRequire?.("@modelcontextprotocol/sdk/client/index.js").Client;
+const StdioClientTransport = sdkRequire?.("@modelcontextprotocol/sdk/client/stdio.js").StdioClientTransport;
 const plugin = fileURLToPath(new URL("../", import.meta.url));
 const { createStockStore, scope } = require(join(plugin, "stock-store.cjs"));
 const root = await realpath(await mkdtemp(join(tmpdir(), "orca-kb-stdio-write-")));
@@ -23,10 +24,7 @@ const otherBotStore = createStockStore(root, otherBotId);
 const folder = join(root, "vault");
 const clients = [];
 const open = async (botId, shared = false, fileVault, profile = root) => {
-  const client = new Client({ name: "seeded-check", version: "1.0.0" });
-  clients.push(client);
-  await client.connect(
-    new StdioClientTransport({
+  const options = {
       command: process.execPath,
       args: [
         join(plugin, "mcp.cjs"),
@@ -35,8 +33,10 @@ const open = async (botId, shared = false, fileVault, profile = root) => {
         ...(shared ? ["--shared"] : []),
         ...(fileVault ? ["--read-files", fileVault] : []),
       ],
-    }),
-  );
+  };
+  const client = Client ? new Client({ name: "seeded-check", version: "1.0.0" }) : await connectStdio(options);
+  clients.push(client);
+  if (Client) await client.connect(new StdioClientTransport(options));
   return client;
 };
 const configureStore = (store, botId, folder, expectedRevision, writesEnabled) =>
@@ -213,7 +213,14 @@ try {
   await mkdir(join(botFolder, "conversations", "hidden"), { recursive: true });
   await writeFile(join(botFolder, "guides", "replay.md"), "Read the replay before removing the live check.");
   await writeFile(join(botFolder, "conversations", "hidden", "note.md"), "Not in the file grant.");
-  await symlink(join(botFolder, "conversations", "hidden", "note.md"), join(botFolder, "linked.md"), "file");
+  // A Windows junction exercises a real reparse-point escape without requiring the
+  // SeCreateSymbolicLinkPrivilege needed for file symlinks. POSIX keeps the file-link case.
+  const linkedPath = process.platform === "win32" ? "linked/note.md" : "linked.md";
+  await symlink(
+    join(botFolder, "conversations", "hidden", ...(process.platform === "win32" ? [] : ["note.md"])),
+    join(botFolder, process.platform === "win32" ? "linked" : "linked.md"),
+    process.platform === "win32" ? "junction" : "file",
+  );
   const fileClient = await open(otherBotId, false, browseOnly.vaultId);
   const fileCall = (name, args = {}) => fileClient.callTool({ name, arguments: args });
   assert.deepEqual((await fileClient.listTools()).tools.map(({ name }) => name).sort(), [
@@ -225,7 +232,7 @@ try {
   ]);
   assert.equal(result(await fileCall("knowledge_read_file", { path: "guides/replay.md" })).text,
     "Read the replay before removing the live check.");
-  for (const path of ["conversations/hidden/note.md", "linked.md", "../outside.md"]) {
+  for (const path of ["conversations/hidden/note.md", linkedPath, "../outside.md"]) {
     assert((await fileCall("knowledge_read_file", { path })).isError);
   }
   await configureStore(

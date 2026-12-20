@@ -2,6 +2,25 @@
 
 Browse and search a Git-backed Knowledge folder in stock Orca. The **Knowledge** tab configures the local folder, shows a folder tree of existing Markdown and text files in **Browse**, and shows Knowledge pages by title in **Records**. Both views are read-only. No Orca rebuild or host patch is needed.
 
+## Windows: configure trusted native ACL support first
+
+Use Node.js 22.13 or newer and an installed, signed Orca distribution. Before opening
+Knowledge or starting its MCP server, run this once from this checkout:
+
+```powershell
+node backend/configure-windows.mjs "$env:LOCALAPPDATA\Programs\orca"
+```
+
+This verifies Orca's Authenticode signature/publisher and pins its installed
+`@orca/windows-security` package and native binary in an owner-protected, local
+`backend/native/windows-security.json` receipt. It does not download/copy a native
+binary, change accounts, or search arbitrary native module paths. The receipt is
+machine-specific and ignored by Git. Backups are made before replacing it. An Orca
+update changes the pinned files: review the update and rerun setup. Missing native
+support, changed dependency bytes, or broadened registry ACLs fail closed, before
+Knowledge can use a registry. Never disable a guard or set NODE_PATH to work around
+a native-loading error. See [Windows security and validation](docs/windows-security.md).
+
 ## Try it locally
 
 1. Use Orca 1.4.292 or newer. With Orca already running, load this checkout:
@@ -80,6 +99,30 @@ The MCP process takes its scope from the owner's saved command, not from tool in
 
 ## Build and validate
 
+The security-sensitive file reader is generated independently using Node's built-in
+TypeScript transformer, without downloading development dependencies:
+
+```sh
+node backend/build-runtime.mjs
+node backend/build-runtime.mjs --check
+node test/runtime-wiring.mjs
+node test/file-identity.mjs
+node test/windows-security.mjs   # actual Windows ACL integration; reports unsupported elsewhere
+node test/folder-browser.mjs
+node test/existing-vault.mjs
+node test/mcp-publication.mjs
+orca plugin check .
+```
+
+The MCP suite now has a dependency-free protocol test client and runs against the
+real checked-in MCP server. An optional integration-checkout argument still selects
+the upstream SDK client. On Windows it tests real junctions without requiring the
+file-symlink privilege; other platforms retain the file-symlink case. No important
+case is silently skipped. The read-only subset proves exactly four tools, scope
+isolation, revocation and path/link refusal, in addition to the managed-publication
+suite's existing tests. The native fixture also verifies missing/tampered receipts
+and broadened directory/file ACLs are rejected before normal storage use.
+
 The checked-in bundles run without an Orca source checkout or `node_modules`. To rebuild them from source, use a historical Orca integration checkout containing the Knowledge contracts and its installed dependencies:
 
 ```sh
@@ -90,7 +133,7 @@ node test/existing-vault.mjs
 node test/mcp-publication.mjs /path/to/orca-integration-checkout
 ```
 
-The build still consumes contracts and filesystem/SQLite helpers from that historical source. This is a development dependency, not a requirement for installing or using the plugin. Commit `backend/dist/engine.cjs`, `mcp.cjs`, and the accompanying notices alongside changes that affect the bundles.
+The build still consumes contracts and filesystem/SQLite helpers from that historical source. This is a development dependency, not a requirement for installing or using the plugin. Commit `backend/runtime/knowledge-files.mjs`, `backend/dist/engine.cjs`, `mcp.cjs`, and the accompanying notices alongside changes that affect the bundles.
 
 ## Community directory
 

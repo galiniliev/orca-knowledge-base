@@ -1,4 +1,5 @@
-const { join } = require("node:path");
+const { join, resolve } = require("node:path");
+const { existsSync, realpathSync } = require("node:fs");
 const {
   KnowledgeWorkerService,
   withFileTransactionLock,
@@ -7,6 +8,8 @@ const {
   searchFolderText,
   readFolderDocument,
 } = require("./backend/dist/engine.cjs");
+
+const { requireWindowsSecurity, secureRegistry } = require("./backend/windows-security.cjs");
 
 const scope = "plugin-knowledge";
 
@@ -17,6 +20,10 @@ function createStockStore(profile, botId, { shared = false } = {}) {
   ) {
     throw new Error("Use the exact bot ID from Orca, not its display name");
   }
+  requireWindowsSecurity();
+  // Orca may supply a case-variant profile path on Windows; match the MCP entry
+  // point by canonicalizing an existing owner-supplied profile, not a tool input.
+  profile = existsSync(profile) ? realpathSync(profile) : resolve(profile);
   const bindingId = shared ? scope : (botId ?? scope);
   const service = new KnowledgeWorkerService();
   const pluginDirectory = join(profile, "plugin-knowledge");
@@ -26,9 +33,10 @@ function createStockStore(profile, botId, { shared = false } = {}) {
   let nextId = 0;
   let agentVault;
 
-  function run(apply, { signal, mutation = false } = {}) {
+  function run(apply, { signal, mutation = false, provision = false } = {}) {
     const task = lane.then(async () => {
       signal?.throwIfAborted();
+      secureRegistry(registryDirectory, provision);
       const revocation = new SharedArrayBuffer(4);
       const revoke = () => Atomics.store(new Int32Array(revocation), 0, 1);
       signal?.addEventListener("abort", revoke, { once: true });
@@ -51,9 +59,11 @@ function createStockStore(profile, botId, { shared = false } = {}) {
           localImport,
         );
       try {
-        return await (mutation
+        const result = await (mutation
           ? withFileTransactionLock(join(pluginDirectory, "stock-operation"), () => apply(invoke))
           : apply(invoke));
+        secureRegistry(registryDirectory);
+        return result;
       } catch (error) {
         if (mutation && error?.code === "ELOCKED") {
           throw new Error(
@@ -126,6 +136,7 @@ function createStockStore(profile, botId, { shared = false } = {}) {
       return run((invoke) => invoke(request), {
         signal,
         mutation: request.operation === "configure",
+        provision: request.operation === "configure",
       });
     },
     importPages(binding, ontologyFingerprint, input, signal) {

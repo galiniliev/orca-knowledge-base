@@ -3,6 +3,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { resolve, join, dirname, relative } from "node:path";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 
+await import("./build-runtime.mjs");
+
 const args = process.argv.slice(2);
 if (args.length !== 1) {
   throw new Error("Usage: node backend/build.mjs /path/to/compatible/orca-checkout");
@@ -32,6 +34,9 @@ const options = {
     {
       name: "orca-build-inputs",
       setup(build) {
+        const runtimePrefix = build.initialOptions.outfile === "mcp.cjs" ? "./backend/" : "../";
+        build.onResolve({ filter: /windows-security-addon(?:\.ts)?$/ }, () => ({ path: `${runtimePrefix}windows-security.cjs`, external: true }));
+        build.onResolve({ filter: /(?:^|\/)knowledge-files(?:\.ts)?$/ }, () => ({ path: `${runtimePrefix}runtime/knowledge-files.mjs`, external: true }));
         build.onResolve({ filter: /^orca-build:src\// }, ({ path }) =>
           build.resolve(path.slice("orca-build:".length).replace(/^/, "./"), {
             resolveDir: orca,
