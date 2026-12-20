@@ -2,7 +2,13 @@ const fs = require('node:fs');
 const { createHash } = require('node:crypto');
 const { join, resolve, toNamespacedPath } = require('node:path');
 
-const receiptPath = join(__dirname, 'native', 'windows-security.json');
+// Orca verifies the installed plugin tree on every worker start. Setup must never
+// modify that tree, and a checkout and installed worker must see the same pins.
+function windowsReceiptPath(localAppData) {
+  if (!/^[a-z]:\\/i.test(localAppData ?? '')) throw new Error('Knowledge requires a local absolute LOCALAPPDATA directory');
+  return require('node:path').win32.join(localAppData, 'galiniliev.knowledge', 'windows-security.json');
+}
+const receiptPath = process.platform === 'win32' ? windowsReceiptPath(process.env.LOCALAPPDATA) : null;
 const writeLanes = new Map();
 const digestCache = new Map();
 const WINDOWS_FILE_ALL_ACCESS = 0x1f01ff;
@@ -134,4 +140,4 @@ function secureRegistry(directory, provision = false) {
   }
 }
 module.exports = { WINDOWS_FILE_ALL_ACCESS, loadWindowsSecurity, requireWindowsSecurity, secureRegistry,
-  receiptPath, binaryRelative, manifestRelative, regularFile, digest, protectDirectory };
+  windowsReceiptPath, receiptPath, binaryRelative, manifestRelative, regularFile, digest, protectDirectory };

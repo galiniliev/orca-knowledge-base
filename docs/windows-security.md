@@ -10,7 +10,9 @@ SignPath Foundation publisher, and contain the private, win32
 Windows PowerShell executable and system security module, without changing
 execution policy, certificate verification, ACL policy or account identity.
 
-Setup records the installation, architecture, package version, signer attestation,
+Setup writes `%LOCALAPPDATA%\galiniliev.knowledge\windows-security.json`, outside
+Orca's integrity-checked plugin directory. Run setup as the same Windows user
+who runs Orca and the MCP server. Setup records the installation, architecture, package version, signer attestation,
 and SHA-256 values of Orca.exe, package.json and the native binary. It never uses
 credential APIs, copies tokens or grants, downloads native code, copies binaries
 into the package, or trusts NODE_PATH/process.resourcesPath overrides. Only the

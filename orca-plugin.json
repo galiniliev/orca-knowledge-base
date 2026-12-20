@@ -3,7 +3,7 @@
   "execution": "trusted-worker",
   "id": "knowledge",
   "name": "Knowledge",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Connect a local Git-backed knowledge folder and browse its evidence-backed records.",
   "engines": {
     "orca": ">=1.4.292"

@@ -5,15 +5,25 @@ import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import native from '../backend/windows-security.cjs';
+assert.equal(native.windowsReceiptPath('C:\\Users\\Ada\\AppData\\Local'),
+  'C:\\Users\\Ada\\AppData\\Local\\galiniliev.knowledge\\windows-security.json');
+for (const invalid of [undefined, '', 'relative', 'C:relative', '\\\\server\\share']) {
+  assert.throws(() => native.windowsReceiptPath(invalid), /LOCALAPPDATA/);
+}
 if (process.platform !== 'win32') { console.log('Windows ACL integration requires Windows; not exercised on this platform.'); process.exit(0); }
 const require = createRequire(import.meta.url);
+const localAppData = process.env.LOCALAPPDATA;
 const fixture = await realpath(await mkdtemp(join(tmpdir(), 'orca-kb-native-')));
 let checks = 0;
 try {
   // Copy only our JS loader and operator receipt, never credentials or native binaries.
-  const backend = join(fixture, 'backend'); await mkdir(join(backend, 'native'), { recursive: true });
+  const backend = join(fixture, 'backend'); await mkdir(backend);
   await copyFile(new URL('../backend/windows-security.cjs', import.meta.url), join(backend, 'windows-security.cjs'));
+  process.env.LOCALAPPDATA = fixture;
   const isolated = require(join(backend, 'windows-security.cjs'));
+  assert.equal(isolated.receiptPath, join(fixture, 'galiniliev.knowledge', 'windows-security.json'));
+  assert.notEqual(isolated.receiptPath, native.receiptPath);
+  await mkdir(join(fixture, 'galiniliev.knowledge'));
   assert.throws(() => isolated.requireWindowsSecurity(), /Trusted Windows ACL support is unavailable/); checks++;
   await mkdir(join(backend, 'dist')); await mkdir(join(backend, 'runtime'));
   await copyFile(new URL('../backend/dist/engine.cjs', import.meta.url), join(backend, 'dist/engine.cjs'));
@@ -42,4 +52,4 @@ try {
   security.addon.setDaclSddl(join(registry, 'registry.sqlite'), `D:P(A;;FA;;;WD)(A;;FA;;;${security.userSid})`);
   assert.throws(() => isolated.secureRegistry(registry), /file ACL changed/); checks++;
   console.log(`Windows ACL/native: ${checks} checks passed; missing/tampered/untrusted receipts fail closed and broad directory/file ACLs are refused.`);
-} finally { await rm(fixture, { recursive: true, force: true }); }
+} finally { process.env.LOCALAPPDATA = localAppData; await rm(fixture, { recursive: true, force: true }); }
