@@ -13,7 +13,7 @@ execution policy, certificate verification, ACL policy or account identity.
 Setup writes `%LOCALAPPDATA%\galiniliev.knowledge\windows-security.json`, outside
 Orca's integrity-checked plugin directory. Run setup as the same Windows user
 who runs Orca and the MCP server. Setup records the installation, architecture, package version, signer attestation,
-and SHA-256 values of Orca.exe, package.json and the native binary. It never uses
+and SHA-256 values of Orca.exe and package.json. It never uses
 credential APIs, copies tokens or grants, downloads native code, copies binaries
 into the package, or trusts NODE_PATH/process.resourcesPath overrides. Only the
 operator-approved native binary at the fixed installed-package relative path can
@@ -23,7 +23,43 @@ SYSTEM and Administrators. An existing receipt is backed up before replacement.
 At runtime the receipt and canonical, single-link regular-file identities are
 checked on every use. A verified digest is cached only while the complete identity
 (dev, ino, size, mtime, ctime, link count) is unchanged; changed files are rehashed
-and must still match the approved receipt. Updates require explicit reconfiguration.
+and host/manifest changes require operator review and reconfiguration. A legacy
+nativeSha256 is not authority. Native-only updates require a process restart,
+not a new receipt. A running process keeps its authenticated object and refuses
+an on-disk digest change rather than mixing old exports with a new image.
+
+Both setup and normal loading use the same guard. System Windows PowerShell
+requires a Valid embedded Authenticode signature from the existing SignPath
+Foundation publisher. SignedCms checks that single embedded signer and its exact
+signed SpcSpOpusInfo (1.3.6.1.4.1.311.2.1.12): orca_windows_security.node by
+github.com/stablyai/orca.git and https://github.com/stablyai/orca.git. The
+filename, package version and host signature alone are not authentication.
+Multiple/nested signatures or different signed metadata require review. This
+policy authenticates origin, not freshness or protection against signed rollback.
+
+Windows checks the PE image digest, not every container byte. See Microsoft
+Learn, [Understanding executable file signing](https://learn.microsoft.com/en-us/windows/win32/secbp/understanding-pe-signatures)
+and [PE format](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format).
+The checksum and certificate directory entry are excluded; the certificate table
+is file data, not a mapped code section. The guard bounds it at EOF and uses the
+Windows verifier and cryptographically checked attributes, not padding or the
+checksum, for policy. Node loads a normal PE by absolute path, not a custom image
+mapper. Neither the Knowledge loader nor the reviewed addon source uses those
+fields for configuration. A checksum-only change can remain valid; do not rely
+on a particular Windows padding policy or claim detection of all byte changes.
+
+The verifier holds [CreateFileW](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew)
+read handles with no write/delete sharing from the first directory below the
+local drive root down through the actual file. It opens reparse points themselves
+and rejects them. A private pipe keeps the handles through synchronous require;
+the caller rechecks canonical identity under the locks and waits for release.
+No lock files or shared decision cache. A missing verifier, blocked Add-Type,
+timeout, signature failure or broken handshake fails closed. This assumes trusted
+OS, drive mapping, operator account, Node/PowerShell processes and installation
+ACLs. It cannot defend against code already controlling the process or killing
+the verifier during load. On Windows run node test/windows-image.mjs with an
+optional Orca installation path. The race fixture uses inert bytes and the real
+locking portion only; no installed binary is changed.
 No automatic fallback to an unsigned/unreviewed package exists. The native interface
 retains per-path serialization of asynchronous ACL writes.
 

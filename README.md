@@ -6,15 +6,15 @@ Browse and search a Git-backed Knowledge folder in stock Orca. The **Knowledge**
 
 Use Node.js 22.13 or newer and an installed, signed Orca distribution. Before opening
 Knowledge or starting its MCP server, run this once in PowerShell from the
-`v0.1.1` checkout or the installed plugin directory (the folder containing
+current checkout or the installed plugin directory (the folder containing
 `orca-plugin.json`). If Orca is installed elsewhere, substitute its actual directory:
 
 ```powershell
 node backend/configure-windows.mjs "$env:LOCALAPPDATA\Programs\orca"
 ```
 
-This verifies Orca's Authenticode signature/publisher and pins its installed
-`@orca/windows-security` package and native binary in an owner-protected, local
+This verifies Orca and the native ACL addon independently with Windows Authenticode.
+It pins Orca.exe and the installed `@orca/windows-security` package manifest in an owner-protected, local
 `%LOCALAPPDATA%\galiniliev.knowledge\windows-security.json` receipt. It does not download/copy a native
 binary, change accounts, or search arbitrary native module paths. The receipt is
 per Windows user and shared by installed plugins and checkouts of Knowledge.
@@ -23,7 +23,7 @@ receipt, rerun setup instead of copying it. Restart Orca after setup.
 
 Setup backs up an existing receipt before replacing it. If an Orca update changes
 the pinned files, review the update and rerun setup. Missing native
-support, changed dependency bytes, or broadened registry ACLs fail closed, before
+support, failed image authentication, or broadened registry ACLs fail closed, before
 Knowledge can use a registry. Never disable a guard or set NODE_PATH to work around
 a native-loading error. See [Windows security and validation](docs/windows-security.md).
 

@@ -19,6 +19,9 @@ try {
   // Copy only our JS loader and operator receipt, never credentials or native binaries.
   const backend = join(fixture, 'backend'); await mkdir(backend);
   await copyFile(new URL('../backend/windows-security.cjs', import.meta.url), join(backend, 'windows-security.cjs'));
+  for (const file of ['verified-image.cjs', 'verify-image.ps1']) {
+    await copyFile(new URL('../backend/' + file, import.meta.url), join(backend, file));
+  }
   process.env.LOCALAPPDATA = fixture;
   const isolated = require(join(backend, 'windows-security.cjs'));
   assert.equal(isolated.receiptPath, join(fixture, 'galiniliev.knowledge', 'windows-security.json'));
@@ -33,11 +36,13 @@ try {
   assert.throws(() => execFileSync(process.execPath, ['-e', 'require(process.argv[1]).createStockStore(process.argv[2])', join(fixture, 'stock-store.cjs'), missingProfile], { stdio: 'pipe', windowsHide: true }), /Command failed/);
   await assert.rejects((await import('node:fs/promises')).lstat(missingProfile), { code: 'ENOENT' }); checks++;
   const original = JSON.parse(await readFile(native.receiptPath, 'utf8'));
-  await writeFile(isolated.receiptPath, JSON.stringify({ ...original, nativeSha256: '0'.repeat(64) }));
+  await writeFile(isolated.receiptPath, JSON.stringify({ ...original, manifestSha256: '0'.repeat(64) }));
   assert.throws(() => isolated.requireWindowsSecurity(), /Trusted Windows ACL support is unavailable/); checks++;
   await writeFile(isolated.receiptPath, JSON.stringify({ ...original, installation: '..' }));
   assert.throws(() => isolated.requireWindowsSecurity(), /Trusted Windows ACL support is unavailable/); checks++;
-  await writeFile(isolated.receiptPath, JSON.stringify(original));
+  await writeFile(isolated.receiptPath, JSON.stringify({ ...original, orcaSha256: '0'.repeat(64) }));
+  assert.throws(() => isolated.requireWindowsSecurity(), /Trusted Windows ACL support is unavailable/); checks++;
+  await writeFile(isolated.receiptPath, JSON.stringify({ ...original, nativeSha256: '0'.repeat(64) }));
   const security = isolated.requireWindowsSecurity(); assert(security.addon); checks++;
   const registry = join(fixture, 'registry'); isolated.secureRegistry(registry, true);
   const dacl = security.addon.getDaclAces(registry); assert.equal(dacl.protected, true);

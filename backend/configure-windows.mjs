@@ -26,10 +26,9 @@ if (manifest.name !== '@orca/windows-security' || manifest.private !== true || !
 const receipt = { format: 'orca-knowledge-windows-security-v1', installation: requested, arch: process.arch,
   packageVersion: manifest.version, orcaSha256: native.digest(join(requested, 'Orca.exe')),
   manifestSha256: native.digest(join(requested, native.manifestRelative)),
-  nativeSha256: native.digest(join(requested, native.binaryRelative)),
   reviewedAt: new Date().toISOString(), attestation };
 // Load only the installation just attested above, never a package resolved through PATH/NODE_PATH.
-const raw = require(join(requested, native.binaryRelative));
+const raw = native.loadAuthenticatedAddon(requested);
 const security = { userSid: raw.currentUserSid(), addon: {
   getDaclAces: path => raw.getDaclAces(path), setDaclSddl: (path, sddl) => raw.setDaclSddl(path, sddl),
 }};

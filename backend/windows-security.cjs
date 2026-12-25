@@ -40,13 +40,12 @@ function readInstallation() {
   const receipt = JSON.parse(regularFile(receiptPath, 16 * 1024).toString('utf8'));
   if (receipt.format !== 'orca-knowledge-windows-security-v1' || receipt.arch !== process.arch ||
       !['x64', 'arm64'].includes(receipt.arch) || typeof receipt.installation !== 'string' ||
-      receipt.installation !== resolve(receipt.installation) ||
+      !/^([a-z]):\\/i.test(receipt.installation) || receipt.installation !== resolve(receipt.installation) ||
       fs.realpathSync(receipt.installation) !== receipt.installation) {
     throw new Error('Invalid Windows security installation receipt');
   }
   for (const [relative, expected] of [
     ['Orca.exe', receipt.orcaSha256], [manifestRelative, receipt.manifestSha256],
-    [binaryRelative, receipt.nativeSha256],
   ]) {
     if (!/^[a-f0-9]{64}$/.test(expected ?? '') || digest(join(receipt.installation, relative)) !== expected) {
       throw new Error('Windows security installation changed; rerun backend/configure-windows.mjs after reviewing the Orca update');
@@ -59,13 +58,32 @@ function readInstallation() {
   }
   return receipt;
 }
+// Never use the legacy nativeSha256 as authorization. Reuse only the object
+// actually authenticated in this process, not an unrelated require.cache entry.
+let loaded;
+function loadAuthenticatedAddon(installation) {
+  const path = join(installation, binaryRelative);
+  const hash = digest(path);
+  if (loaded) {
+    if (loaded.path !== path || loaded.hash !== hash) throw new Error('Restart after Windows security update');
+    return loaded.raw;
+  }
+  const raw = require('./verified-image.cjs')(path, () => {
+    if (digest(path) !== hash || require.resolve(path) !== path || require.cache[path]) {
+      throw new Error('Unexpected native image during acquisition');
+    }
+    return require(path);
+  });
+  loaded = { path, hash, raw };
+  return raw;
+}
 function requireWindowsSecurity() {
   if (process.platform !== 'win32') return null;
   try {
     // No NODE_PATH, arbitrary module override, or automatic fallback. The operator-approved
-    // signed Orca installation and native bytes are pinned by the setup receipt.
+    // host and manifest remain pinned; authenticate the native image independently.
     const receipt = readInstallation();
-    const raw = require(join(receipt.installation, binaryRelative));
+    const raw = loadAuthenticatedAddon(receipt.installation);
     for (const name of ['currentUserSid', 'getDaclAces', 'setDaclSddl', 'setDaclSddlAsync', 'grantAccess', 'grantAccessAsync']) {
       if (typeof raw[name] !== 'function') throw new Error(`Missing native export: ${name}`);
     }
@@ -140,4 +158,4 @@ function secureRegistry(directory, provision = false) {
   }
 }
 module.exports = { WINDOWS_FILE_ALL_ACCESS, loadWindowsSecurity, requireWindowsSecurity, secureRegistry,
-  windowsReceiptPath, receiptPath, binaryRelative, manifestRelative, regularFile, digest, protectDirectory };
+  loadAuthenticatedAddon, windowsReceiptPath, receiptPath, binaryRelative, manifestRelative, regularFile, digest, protectDirectory };
