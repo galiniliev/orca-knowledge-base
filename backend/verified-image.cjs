@@ -5,9 +5,8 @@ const { join } = require('node:path');
 const { readFileSync } = require('node:fs');
 const { spawn } = require('node:child_process');
 
-function hold({ image, state }) {
+function hold({ image, state, root }) {
   const signal = value => { Atomics.store(state, 0, value); Atomics.notify(state, 0); };
-  const root = join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0');
   const script = readFileSync(join(__dirname, 'verify-image.ps1'), 'utf8');
   const child = spawn(join(root, 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-EncodedCommand',
     Buffer.from(script, 'utf16le').toString('base64')], {
@@ -26,10 +25,23 @@ function hold({ image, state }) {
   });
 }
 
-if (workerData?.knowledgeImageGuard) hold(workerData);
+if (workerData?.knowledgeImageGuard) {
+  try { hold(workerData); } catch (error) {
+    // The parent cannot dispatch worker errors while blocked in Atomics.wait.
+    Atomics.store(workerData.state, 0, -1);
+    Atomics.notify(workerData.state, 0);
+    throw error;
+  }
+}
 module.exports = function withVerifiedImage(image, load) {
+  // Windows environment lookups are case-insensitive only on the main thread.
+  const systemRoot = process.env.SystemRoot;
+  if (!systemRoot || !/^[A-Za-z]:\\[^\\]/.test(systemRoot) || systemRoot.includes('\0')) {
+    throw new Error('Native image authentication requires an absolute SystemRoot');
+  }
+  const root = join(systemRoot, 'System32/WindowsPowerShell/v1.0');
   const state = new Int32Array(new SharedArrayBuffer(4));
-  const worker = new Worker(__filename, { workerData: { knowledgeImageGuard: true, image, state } });
+  const worker = new Worker(__filename, { workerData: { knowledgeImageGuard: true, image, state, root } });
   worker.on('error', () => {}); // A worker failure cannot produce a successful handshake.
   try {
     Atomics.wait(state, 0, 0, 30000);
