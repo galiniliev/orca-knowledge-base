@@ -38,10 +38,12 @@ try {
   const original = JSON.parse(await readFile(native.receiptPath, 'utf8'));
   await writeFile(isolated.receiptPath, JSON.stringify({ ...original, manifestSha256: '0'.repeat(64) }));
   assert.throws(() => isolated.requireWindowsSecurity(), /Trusted Windows ACL support is unavailable/); checks++;
+  assert.throws(() => isolated.requireWindowsSecurity(), /package\.json does not match the approved receipt/); checks++;
   await writeFile(isolated.receiptPath, JSON.stringify({ ...original, installation: '..' }));
   assert.throws(() => isolated.requireWindowsSecurity(), /Trusted Windows ACL support is unavailable/); checks++;
   await writeFile(isolated.receiptPath, JSON.stringify({ ...original, orcaSha256: '0'.repeat(64) }));
   assert.throws(() => isolated.requireWindowsSecurity(), /Trusted Windows ACL support is unavailable/); checks++;
+  assert.throws(() => isolated.requireWindowsSecurity(), /Orca\.exe does not match the approved receipt/); checks++;
   await writeFile(isolated.receiptPath, JSON.stringify({ ...original, nativeSha256: '0'.repeat(64) }));
   const security = isolated.requireWindowsSecurity(); assert(security.addon); checks++;
   const registry = join(fixture, 'registry'); isolated.secureRegistry(registry, true);

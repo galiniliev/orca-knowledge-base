@@ -36,6 +36,7 @@ function digest(path) {
   digestCache.set(path, { stamp: key, hash });
   return hash;
 }
+class InstallationChanged extends Error {}
 function readInstallation() {
   const receipt = JSON.parse(regularFile(receiptPath, 16 * 1024).toString('utf8'));
   if (receipt.format !== 'orca-knowledge-windows-security-v1' || receipt.arch !== process.arch ||
@@ -48,7 +49,7 @@ function readInstallation() {
     ['Orca.exe', receipt.orcaSha256], [manifestRelative, receipt.manifestSha256],
   ]) {
     if (!/^[a-f0-9]{64}$/.test(expected ?? '') || digest(join(receipt.installation, relative)) !== expected) {
-      throw new Error('Windows security installation changed; rerun backend/configure-windows.mjs after reviewing the Orca update');
+      throw new InstallationChanged(`${relative} does not match the approved receipt; review the Orca update before rerunning setup`);
     }
   }
   const manifest = JSON.parse(regularFile(join(receipt.installation, manifestRelative), 64 * 1024).toString('utf8'));
@@ -112,7 +113,8 @@ function requireWindowsSecurity() {
     addon.hasNativeExport = (name) => typeof Object.getOwnPropertyDescriptor(raw, name)?.value === 'function';
     return { addon, userSid, modulePath: join(receipt.installation, binaryRelative) };
   } catch (error) {
-    throw new Error('Trusted Windows ACL support is unavailable; run node backend/configure-windows.mjs with the installed Orca directory before using Knowledge', { cause: error });
+    const detail = error instanceof InstallationChanged ? `: ${error.message}` : '';
+    throw new Error(`Trusted Windows ACL support is unavailable${detail}; run node backend/configure-windows.mjs with the installed Orca directory before using Knowledge`, { cause: error });
   }
 }
 function loadWindowsSecurity() {

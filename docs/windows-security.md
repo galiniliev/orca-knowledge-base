@@ -28,6 +28,12 @@ nativeSha256 is not authority. Native-only updates require a process restart,
 not a new receipt. A running process keeps its authenticated object and refuses
 an on-disk digest change rather than mixing old exports with a new image.
 
+After a host or manifest mismatch, compare the installed files with the previous
+receipt, review the update and verify the publisher and project before running
+setup again. Do not refresh the receipt automatically on startup. Confirm the
+new receipt and protected ACLs, then test the configured MCP with read-only
+status, search and a bounded read of a matching result before relying on it.
+
 Both setup and normal loading use the same guard. System Windows PowerShell
 requires a Valid embedded Authenticode signature from the existing SignPath
 Foundation publisher. SignedCms checks that single embedded signer and its exact
