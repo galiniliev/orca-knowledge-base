@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, realpathSync, copyFileSync, writeFileSync, renameSync } from 'node:fs';
+import { existsSync, rmSync, realpathSync, copyFileSync, writeFileSync, renameSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
@@ -27,16 +27,27 @@ const receipt = { format: 'orca-knowledge-windows-security-v1', installation: re
   packageVersion: manifest.version, orcaSha256: native.digest(join(requested, 'Orca.exe')),
   manifestSha256: native.digest(join(requested, native.manifestRelative)),
   reviewedAt: new Date().toISOString(), attestation };
-// Load only the installation just attested above, never a package resolved through PATH/NODE_PATH.
-const raw = native.loadAuthenticatedAddon(requested);
-const security = { userSid: raw.currentUserSid(), addon: {
-  getDaclAces: path => raw.getDaclAces(path), setDaclSddl: (path, sddl) => raw.setDaclSddl(path, sddl),
-}};
-mkdirSync(dirname(native.receiptPath), { recursive: true, mode: 0o700 });
-native.protectDirectory(security, dirname(native.receiptPath));
-if (existsSync(native.receiptPath)) copyFileSync(native.receiptPath, `${native.receiptPath}.${Date.now()}.bak`);
+// Bootstrap a private directory without loading native code first. Existing
+// directories must already be protected; the verifier checks them under lock.
+const directory = dirname(native.receiptPath);
+if (!existsSync(directory)) {
+  const create = `$ErrorActionPreference='Stop'; $sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value;
+    $acl=New-Object Security.AccessControl.DirectorySecurity;
+    $acl.SetSecurityDescriptorSddlForm("D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;$sid)");
+    [void][IO.Directory]::CreateDirectory($env:KNOWLEDGE_DIRECTORY,$acl)`;
+  execFileSync(join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe'),
+    ['-NoProfile', '-NonInteractive', '-Command', create], {
+      windowsHide: true, env: { ...process.env, KNOWLEDGE_DIRECTORY: directory,
+        PSModulePath: join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/Modules') },
+    });
+}
+if (realpathSync(directory) !== directory) throw new Error('Linked Knowledge directory');
 const temporary = `${native.receiptPath}.${process.pid}.tmp`;
 writeFileSync(temporary, JSON.stringify(receipt, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
-renameSync(temporary, native.receiptPath);
+try {
+  native.loadAuthenticatedAddon(temporary);
+  if (existsSync(native.receiptPath)) copyFileSync(native.receiptPath, `${native.receiptPath}.${Date.now()}.bak`);
+  renameSync(temporary, native.receiptPath);
+} finally { rmSync(temporary, { force: true }); }
 native.requireWindowsSecurity();
 console.log(JSON.stringify({ configured: true, receipt: native.receiptPath, packageVersion: receipt.packageVersion, arch: receipt.arch, signer: attestation.subject }));

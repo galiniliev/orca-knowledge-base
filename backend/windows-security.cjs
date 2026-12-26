@@ -1,6 +1,6 @@
 const fs = require('node:fs');
 const { createHash } = require('node:crypto');
-const { join, resolve, toNamespacedPath } = require('node:path');
+const { join, resolve, dirname, toNamespacedPath } = require('node:path');
 
 // Orca verifies the installed plugin tree on every worker start. Setup must never
 // modify that tree, and a checkout and installed worker must see the same pins.
@@ -37,8 +37,8 @@ function digest(path) {
   return hash;
 }
 class InstallationChanged extends Error {}
-function readInstallation() {
-  const receipt = JSON.parse(regularFile(receiptPath, 16 * 1024).toString('utf8'));
+function readInstallation(source = receiptPath) {
+  const receipt = JSON.parse(regularFile(source, 16 * 1024).toString('utf8'));
   if (receipt.format !== 'orca-knowledge-windows-security-v1' || receipt.arch !== process.arch ||
       !['x64', 'arm64'].includes(receipt.arch) || typeof receipt.installation !== 'string' ||
       !/^([a-z]):\\/i.test(receipt.installation) || receipt.installation !== resolve(receipt.installation) ||
@@ -48,43 +48,67 @@ function readInstallation() {
   for (const [relative, expected] of [
     ['Orca.exe', receipt.orcaSha256], [manifestRelative, receipt.manifestSha256],
   ]) {
-    if (!/^[a-f0-9]{64}$/.test(expected ?? '') || digest(join(receipt.installation, relative)) !== expected) {
-      throw new InstallationChanged(`${relative} does not match the approved receipt; review the Orca update before rerunning setup`);
+    if (!/^[a-f0-9]{64}$/.test(expected ?? '') || /^0+$/.test(expected)) {
+      throw new InstallationChanged(`${relative} does not match the approved receipt; invalid installation pin`);
     }
   }
-  const manifest = JSON.parse(regularFile(join(receipt.installation, manifestRelative), 64 * 1024).toString('utf8'));
-  if (manifest.name !== '@orca/windows-security' || manifest.version !== receipt.packageVersion ||
+  if (receipt.attestation?.status !== 'Valid' || receipt.attestation.product !== 'Orca' ||
+      receipt.attestation.subject !== 'CN=SignPath Foundation, O=SignPath Foundation, L=Lewes, S=Delaware, C=US') {
+    throw new Error('Invalid operator attestation');
+  }
+  return receipt;
+}
+function checkManifest(installation) {
+  const manifest = JSON.parse(regularFile(join(installation, manifestRelative), 64 * 1024).toString('utf8'));
+  if (manifest.name !== '@orca/windows-security' || typeof manifest.version !== 'string' || !manifest.version ||
       manifest.private !== true || !manifest.os?.includes('win32')) {
     throw new Error('Unrecognized Orca Windows security package');
   }
-  return receipt;
 }
 // Never use the legacy nativeSha256 as authorization. Reuse only the object
 // actually authenticated in this process, not an unrelated require.cache entry.
 let loaded;
-function loadAuthenticatedAddon(installation) {
+function loadAuthenticatedAddon(source = receiptPath) {
+  if (source !== receiptPath && source !== `${receiptPath}.${process.pid}.tmp`) throw new Error('Unexpected receipt location');
+  const receipt = readInstallation(source);
+  const installation = receipt.installation;
   const path = join(installation, binaryRelative);
+  const names = ['Orca.exe', 'resources/app.asar', binaryRelative, manifestRelative];
+  const files = names.map(name => join(installation, name));
+  const [hostPath, asar, image, manifest] = files;
+  const installer = join(installation, '../../orca-updater/installer.exe');
+  const artifacts = [...files, installer];
+  const floor = join(dirname(receiptPath), 'releases', 'accepted-release.json');
+  const release = { hostPath, asar, image, manifest, installer, floor, receipt: source };
   const hash = digest(path);
   if (loaded) {
     if (loaded.path !== path || loaded.hash !== hash) throw new Error('Restart after Windows security update');
+    if (loaded.accepted.hashes.some((value, i) => digest(artifacts[i]) !== value) ||
+        regularFile(floor, 4096).toString() !== loaded.floorText) {
+      throw new Error('Restart after Orca release change');
+    }
     return loaded.raw;
   }
-  const raw = require('./verified-image.cjs')(path, () => {
+  let accepted;
+  const raw = require('./verified-image.cjs')(path, assertHeld => {
+    if (JSON.stringify(readInstallation(source)) !== JSON.stringify(receipt)) throw new Error('Receipt changed');
+    checkManifest(installation);
     if (digest(path) !== hash || require.resolve(path) !== path || require.cache[path]) {
       throw new Error('Unexpected native image during acquisition');
     }
+    accepted = require('./windows-release.cjs').qualify(release, names, digest, regularFile, assertHeld);
+    assertHeld();
     return require(path);
-  });
-  loaded = { path, hash, raw };
+  }, release);
+  loaded = { path, hash, raw, accepted, floorText: JSON.stringify(accepted) + '\n' };
   return raw;
 }
 function requireWindowsSecurity() {
   if (process.platform !== 'win32') return null;
   try {
     // No NODE_PATH, arbitrary module override, or automatic fallback. The operator-approved
-    // host and manifest remain pinned; authenticate the native image independently.
-    const receipt = readInstallation();
-    const raw = loadAuthenticatedAddon(receipt.installation);
+    // v1 establishes location only. Require all four files from one signed release.
+    const raw = loadAuthenticatedAddon();
     for (const name of ['currentUserSid', 'getDaclAces', 'setDaclSddl', 'setDaclSddlAsync', 'grantAccess', 'grantAccessAsync']) {
       if (typeof raw[name] !== 'function') throw new Error(`Missing native export: ${name}`);
     }
@@ -111,10 +135,10 @@ function requireWindowsSecurity() {
       addon[name] = (...args) => raw[name](...args);
     }
     addon.hasNativeExport = (name) => typeof Object.getOwnPropertyDescriptor(raw, name)?.value === 'function';
-    return { addon, userSid, modulePath: join(receipt.installation, binaryRelative) };
+    return { addon, userSid, modulePath: loaded.path };
   } catch (error) {
     const detail = error instanceof InstallationChanged ? `: ${error.message}` : '';
-    throw new Error(`Trusted Windows ACL support is unavailable${detail}; run node backend/configure-windows.mjs with the installed Orca directory before using Knowledge`, { cause: error });
+    throw new Error(`Trusted Windows ACL support is unavailable${detail}; check the signed Orca installer, release state and Windows setup receipt`, { cause: error });
   }
 }
 function loadWindowsSecurity() {

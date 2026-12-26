@@ -20,19 +20,45 @@ operator-approved native binary at the fixed installed-package relative path can
 load. The receipt directory has a protected DACL allowing only the current user,
 SYSTEM and Administrators. An existing receipt is backed up before replacement.
 
-At runtime the receipt and canonical, single-link regular-file identities are
-checked on every use. A verified digest is cached only while the complete identity
-(dev, ino, size, mtime, ctime, link count) is unchanged; changed files are rehashed
-and host/manifest changes require operator review and reconfiguration. A legacy
-nativeSha256 is not authority. Native-only updates require a process restart,
-not a new receipt. A running process keeps its authenticated object and refuses
-an on-disk digest change rather than mixing old exports with a new image.
+## Release qualification at startup
 
-After a host or manifest mismatch, compare the installed files with the previous
-receipt, review the update and verify the publisher and project before running
-setup again. Do not refresh the receipt automatically on startup. Confirm the
-new receipt and protected ACLs, then test the configured MCP with read-only
-status, search and a bounded read of a matching result before relying on it.
+The protected v1 receipt selects the installation and architecture. Its historical
+hashes and version do not authorize updates. Setup stages a receipt and invokes
+the same guard before replacement. Normal startup never rewrites the receipt.
+
+For `Programs\orca` the required evidence is `orca-updater\installer.exe` under
+the same local parent. Both `Orca.exe` and `orca-windows-setup.exe` must have
+product name Orca and the exact publisher and signed project attributes below.
+The floor starts at **1.4.323**. We consume the installer PE32 fixed product
+version in its unique `.rsrc` version record (zero fourth component), not the
+standalone host version, cache filename or a manifest claim.
+
+Do not infer overlay coverage merely from Valid: Microsoft's PE-format discussion
+warns about data past the final section. In addition to Windows trust and SignedCms
+verification the signed SHA-256 indirect data must equal a digest of the entire
+installer up to its terminal certificate table, excluding only the checksum and
+security-directory entry. Contiguous section bounds keep both the version and
+single bounded 7z overlay inside that digest. Unsupported encodings fail closed.
+
+For first use or a strictly higher version, system `tar.exe` lists and streams
+four regular members from only the signed archive slice in a private temporary
+file. No installer execution or extraction of member paths. Full hashes must match
+installed `Orca.exe`, `resources/app.asar`, the native addon and its package
+manifest. This proves release membership, not build/test attestation. Missing or
+partially staged updates require a complete signed set at or above the floor.
+
+`releases/accepted-release.json` is flushed then atomically renamed under an
+exclusive `release.lock` handle spanning read, comparison and advancement. A crash
+releases the handle. The qualified floor persists even on subsequent load failure.
+Equal versions reauthenticate all three images and compare all five hashes with
+the protected qualification rather than decompress again. Running processes
+rehash changed identities and refuse to mix releases. No scheduler is involved.
+
+The trusted Windows user, SYSTEM and administrators can remove or restore state;
+this is **not** externally anchored rollback resistance. Never roll the floor back
+with a launcher. Verify updates with read-only status, search and a bounded read
+of a match. Run `node test/windows-release.mjs`, `node test/windows-image.mjs` and
+`node test/windows-security.mjs` on the supported installed layout.
 
 Both setup and normal loading use the same guard. System Windows PowerShell
 requires a Valid embedded Authenticode signature from the existing SignPath
@@ -41,7 +67,7 @@ signed SpcSpOpusInfo (1.3.6.1.4.1.311.2.1.12): orca_windows_security.node by
 github.com/stablyai/orca.git and https://github.com/stablyai/orca.git. The
 filename, package version and host signature alone are not authentication.
 Multiple/nested signatures or different signed metadata require review. This
-policy authenticates origin, not freshness or protection against signed rollback.
+image policy by itself authenticates origin, not freshness.
 
 Windows checks the PE image digest, not every container byte. See Microsoft
 Learn, [Understanding executable file signing](https://learn.microsoft.com/en-us/windows/win32/secbp/understanding-pe-signatures)
@@ -59,7 +85,7 @@ read handles with no write/delete sharing from the first directory below the
 local drive root down through the actual file. It opens reparse points themselves
 and rejects them. A private pipe keeps the handles through synchronous require;
 the caller rechecks canonical identity under the locks and waits for release.
-No lock files or shared decision cache. A missing verifier, blocked Add-Type,
+Only the separate private state directory allows writes while denying replacement. A missing verifier, blocked Add-Type,
 timeout, signature failure or broken handshake fails closed. This assumes trusted
 OS, drive mapping, operator account, Node/PowerShell processes and installation
 ACLs. It cannot defend against code already controlling the process or killing

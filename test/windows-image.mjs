@@ -76,7 +76,7 @@ try {
   }
   policy("throw 'Verifier unavailable'"); rejected(isolated, image);
   // Exercise only the real handle/pipe lifecycle with inert bytes. No native load.
-  policy(script.slice(0, script.indexOf('  $sig =')) + script.slice(script.indexOf('  [Console]::Out')));
+  policy(script.slice(0, script.indexOf('function Confirm-Image')) + 'try { Lock-Path $path\n' + script.slice(script.indexOf('  [Console]::Out')));
   const other = join(fixture, 'other'); writeFileSync(other, 'replacement');
   assert.equal(native.regularFile(file).toString(), 'unsigned');
   assert.throws(() => isolated(file, () => {

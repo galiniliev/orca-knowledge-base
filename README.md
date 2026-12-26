@@ -13,16 +13,15 @@ current checkout or the installed plugin directory (the folder containing
 node backend/configure-windows.mjs "$env:LOCALAPPDATA\Programs\orca"
 ```
 
-This verifies Orca and the native ACL addon independently with Windows Authenticode.
-It pins Orca.exe and the installed `@orca/windows-security` package manifest in an owner-protected, local
-`%LOCALAPPDATA%\galiniliev.knowledge\windows-security.json` receipt. It does not download/copy a native
-binary, change accounts, or search arbitrary native module paths. The receipt is
-per Windows user and shared by installed plugins and checkouts of Knowledge.
-It does not modify the installed plugin tree. If you used the old `backend/native`
-receipt, rerun setup instead of copying it. Restart Orca after setup.
-
-Setup backs up an existing receipt before replacing it. If an Orca update changes
-the pinned files, review the update and rerun setup. Missing native
+Setup records the approved installation in the protected per-user
+`%LOCALAPPDATA%\galiniliev.knowledge\windows-security.json`. Keep the matching
+signed `%LOCALAPPDATA%\orca-updater\installer.exe` available. The Windows loader
+authenticates the installer, host and native ACL image and checks the installed
+release as a unit. A newer matching release (minimum 1.4.323) qualifies at
+startup without running the installer. First verification may take longer.
+Missing, mixed or older releases fail closed. Never delete protected `releases`
+state to resolve failures. Setup backs up an existing receipt without resetting
+the floor. Older checkouts may still require their original pins. Missing native
 support, failed image authentication, or broadened registry ACLs fail closed, before
 Knowledge can use a registry. Never disable a guard or set NODE_PATH to work around
 a native-loading error. See [Windows security and validation](docs/windows-security.md).

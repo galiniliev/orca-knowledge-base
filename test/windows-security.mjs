@@ -19,7 +19,7 @@ try {
   // Copy only our JS loader and operator receipt, never credentials or native binaries.
   const backend = join(fixture, 'backend'); await mkdir(backend);
   await copyFile(new URL('../backend/windows-security.cjs', import.meta.url), join(backend, 'windows-security.cjs'));
-  for (const file of ['verified-image.cjs', 'verify-image.ps1']) {
+  for (const file of ['verified-image.cjs', 'verify-image.ps1', 'windows-release.cjs']) {
     await copyFile(new URL('../backend/' + file, import.meta.url), join(backend, file));
   }
   process.env.LOCALAPPDATA = fixture;
@@ -27,6 +27,10 @@ try {
   assert.equal(isolated.receiptPath, join(fixture, 'galiniliev.knowledge', 'windows-security.json'));
   assert.notEqual(isolated.receiptPath, native.receiptPath);
   await mkdir(join(fixture, 'galiniliev.knowledge'));
+  // Reproduce setup's protected directory ACL on the synthetic state only.
+  execFileSync(join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe'),
+    ['-NoProfile', '-NonInteractive', '-Command', 'Set-Acl -LiteralPath $env:KB_TEST_DIR -AclObject (Get-Acl -LiteralPath $env:KB_SOURCE_DIR)'],
+    { env: { ...process.env, PSModulePath: join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/Modules'), KB_TEST_DIR: join(fixture, 'galiniliev.knowledge'), KB_SOURCE_DIR: join(localAppData, 'galiniliev.knowledge') } });
   assert.throws(() => isolated.requireWindowsSecurity(), /Trusted Windows ACL support is unavailable/); checks++;
   await mkdir(join(backend, 'dist')); await mkdir(join(backend, 'runtime'));
   await copyFile(new URL('../backend/dist/engine.cjs', import.meta.url), join(backend, 'dist/engine.cjs'));
